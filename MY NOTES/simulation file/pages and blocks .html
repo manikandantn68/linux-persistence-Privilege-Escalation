@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D NAND Architecture – Strings, Pages & Blocks</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #080816; font-family: 'Segoe UI', Tahoma, sans-serif; color: #eee; }
+
+        #info {
+            position: absolute; top: 12px; left: 12px;
+            background: rgba(8,8,22,0.92); padding: 10px 16px; border-radius: 10px;
+            border-left: 4px solid #4fc3f7; backdrop-filter: blur(6px);
+            max-width: 270px; pointer-events: none; z-index: 10;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.8);
+        }
+        #info h1 { margin: 0 0 2px; font-size: 17px; font-weight: 300; letter-spacing: 1px; }
+        #info h1 span { color: #4fc3f7; font-weight: 600; }
+        #info .sub { font-size: 10px; opacity: 0.6; }
+        #info .disclaimer { font-size: 8px; opacity: 0.3; margin-top: 4px; padding-top: 4px; border-top: 1px solid #2a2a4a; font-style: italic; }
+
+        #status {
+            position: absolute; bottom: 170px; left: 12px;
+            background: rgba(0,0,0,0.85); padding: 10px 14px; border-radius: 8px;
+            font-family: 'Courier New', monospace; font-size: 11px;
+            border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            pointer-events: none; z-index: 10; min-width: 175px;
+        }
+        #status .label { opacity: 0.5; font-size: 8px; text-transform: uppercase; letter-spacing: 1px; }
+        #status .value { font-size: 14px; font-weight: 600; }
+        #status .value.erased { color: #81c784; }
+        #status .value.programmed { color: #ffb74d; }
+        #status .bias { margin-top: 2px; font-size: 9px; opacity: 0.5; }
+        #status .flow-label { margin-top: 4px; font-size: 10px; color: #4fc3f7; }
+
+        #controls {
+            position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+            background: rgba(16,16,36,0.95); backdrop-filter: blur(12px);
+            padding: 10px 16px; border-radius: 40px;
+            display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+            border: 1px solid #3a4a6a; box-shadow: 0 4px 30px rgba(0,0,0,0.9);
+            z-index: 20; pointer-events: auto;
+            max-width: 98%;
+        }
+        #controls button {
+            padding: 5px 14px; font-size: 11px; font-weight: 600;
+            border: none; border-radius: 30px; cursor: pointer;
+            transition: 0.2s; color: white;
+        }
+        #controls button:hover { transform: scale(1.05); filter: brightness(1.2); }
+        #controls button:active { transform: scale(0.95); }
+        #btn-read { background: #2a7a8a; }
+        #btn-write { background: #d48a2a; }
+        #btn-erase { background: #8a3a3a; }
+        #btn-reset { background: #3a4a6a; }
+        #controls select {
+            padding: 3px 8px; border-radius: 12px; background: #1a2a4a; color: #ddd;
+            border: 1px solid #3a4a6a; font-size: 10px; cursor: pointer;
+        }
+        #controls label { font-size: 10px; display: flex; align-items: center; gap: 4px; color: #aaa; }
+        #controls .badge { color: #555; font-size: 8px; padding: 0 4px; }
+
+        #legend {
+            position: absolute; bottom: 120px; right: 12px;
+            background: rgba(0,0,0,0.85); border-radius: 8px;
+            padding: 8px 12px; border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            z-index: 10; pointer-events: none; font-size: 9px;
+            min-width: 110px;
+        }
+        #legend .row { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+        #legend .swatch { width: 14px; height: 10px; border-radius: 2px; border: 1px solid #444; }
+        #legend .swatch.erased { background: #81c784; }
+        #legend .swatch.programmed { background: #ffb74d; }
+        #legend .swatch.wl { background: #4fc3f7; }
+        #legend .swatch.bl { background: #ffd54f; }
+        #legend .swatch.sel { background: #ce93d8; }
+
+        #page-info {
+            position: absolute; top: 80px; right: 12px;
+            background: rgba(0,0,0,0.85); border-radius: 8px;
+            padding: 8px 12px; border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            z-index: 10; pointer-events: none; font-size: 10px;
+            min-width: 120px;
+        }
+        #page-info .label { opacity: 0.5; font-size: 8px; text-transform: uppercase; }
+        #page-info .val { font-weight: 600; color: #4fc3f7; }
+
+        @media (max-width:700px) {
+            #controls { flex-direction: column; gap: 4px; width: 96%; border-radius: 16px; padding: 8px; bottom: 8px; }
+            #info { max-width: 160px; padding: 6px 10px; font-size: 9px; top: 6px; left: 6px; }
+            #status { bottom: 190px; left: 6px; font-size: 10px; padding: 6px 8px; min-width: 120px; }
+            #legend { bottom: 140px; right: 6px; padding: 4px 8px; font-size: 7px; }
+            #legend .swatch { width: 10px; height: 8px; }
+            #page-info { top: 60px; right: 6px; padding: 4px 8px; font-size: 8px; min-width: 80px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info">
+        <h1>⚡ <span>NAND</span> Architecture</h1>
+        <div class="sub">Strings · Pages · Blocks</div>
+        <div class="disclaimer">Educational 3D model · Simplified for clarity</div>
+    </div>
+
+    <div id="status">
+        <div class="label">Selected Page</div>
+        <div style="font-size:13px; font-weight:600;" id="pageDisplay">Page 0</div>
+        <div class="label" style="margin-top:4px;">Page State</div>
+        <div class="value erased" id="stateDisplay">ERASED (all 1s)</div>
+        <div class="bias" id="biasDisplay">⚡ Standby</div>
+        <div class="flow-label" id="flowDisplay">⏸ Idle</div>
+    </div>
+
+    <div id="page-info">
+        <div class="label">Word Line</div>
+        <div class="val" id="wlDisplay">WL0</div>
+        <div class="label" style="margin-top:4px;">Cells / Page</div>
+        <div class="val" id="cellsPerPage">4</div>
+    </div>
+
+    <div id="legend">
+        <div class="row"><span class="swatch erased"></span> Erased (1)</div>
+        <div class="row"><span class="swatch programmed"></span> Programmed (0)</div>
+        <div class="row"><span class="swatch wl"></span> Word Line</div>
+        <div class="row"><span class="swatch bl"></span> Bit Line</div>
+        <div class="row"><span class="swatch sel"></span> Select Line</div>
+    </div>
+
+    <div id="controls">
+        <label>Page:
+            <select id="pageSelect">
+                <option value="0">0</option><option value="1">1</option>
+                <option value="2">2</option><option value="3">3</option>
+            </select>
+        </label>
+        <button id="btn-read">🔍 Read Page</button>
+        <button id="btn-write">✏️ Program Page</button>
+        <button id="btn-erase">🗑️ Erase Block</button>
+        <button id="btn-reset">⟲ Reset View</button>
+        <span class="badge">click cell · drag rotate</span>
+    </div>
+
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/renderers/CSS2DRenderer.js"></script>
+
+    <script>
+    (function() {
+        // ----- DOM refs -----
+        const stateDisplay = document.getElementById('stateDisplay');
+        const biasDisplay = document.getElementById('biasDisplay');
+        const flowDisplay = document.getElementById('flowDisplay');
+        const pageDisplay = document.getElementById('pageDisplay');
+        const wlDisplay = document.getElementById('wlDisplay');
+        const cellsPerPage = document.getElementById('cellsPerPage');
+        const pageSelect = document.getElementById('pageSelect');
+
+        // ----- Configuration (scientifically accurate) -----
+        // A block has 4 pages, each page has 4 strings, each string has 4 cells
+        const NUM_STRINGS = 4;      // bit lines
+        const NUM_PAGES = 4;        // word lines per block
+        const CELLS_PER_STRING = 4; // cells stacked vertically per string
+        // In this model, NUM_PAGES == CELLS_PER_STRING (each page is a word line)
+
+        // Cell data: [string][page] = 0 (erased) or 1 (programmed)
+        let cellData = Array.from({length: NUM_STRINGS}, () => Array(NUM_PAGES).fill(0));
+        let selectedPage = 0;
+        let selectedString = 0;
+        let isAnimating = false;
+        let animationQueue = [];
+
+        // Geometry parameters
+        const CELL_W = 0.6;
+        const CELL_H = 0.5;
+        const CELL_D = 0.4;
+        const SPACE_X = 1.2;
+        const SPACE_Y = 1.0;
+        const OFFSET_X = -(NUM_STRINGS-1) * SPACE_X / 2;
+        const OFFSET_Y = -(NUM_PAGES-1) * SPACE_Y / 2;
+
+        // ----- Three.js Scene -----
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x080816);
+
+        const camera = new THREE.PerspectiveCamera(32, window.innerWidth/window.innerHeight, 0.1, 50);
+        camera.position.set(6, 5, 10);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        document.body.appendChild(renderer.domElement);
+
+        const labelRenderer = new THREE.CSS2DRenderer();
+        labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        labelRenderer.domElement.style.position = 'absolute';
+        labelRenderer.domElement.style.top = '0px';
+        labelRenderer.domElement.style.left = '0px';
+        labelRenderer.domElement.style.pointerEvents = 'none';
+        document.body.appendChild(labelRenderer.domElement);
+
+        const orbitControls = new THREE.OrbitControls(camera, renderer.domElement);
+        orbitControls.enableDamping = true;
+        orbitControls.dampingFactor = 0.08;
+        orbitControls.target.set(0, 0, 0);
+        orbitControls.minDistance = 3;
+        orbitControls.maxDistance = 25;
+
+        // ----- Lighting -----
+        const ambient = new THREE.AmbientLight(0x334466, 0.5);
+        scene.add(ambient);
+        const main = new THREE.DirectionalLight(0xffeedd, 1.8);
+        main.position.set(6, 12, 8);
+        main.castShadow = true;
+        scene.add(main);
+        const fill = new THREE.DirectionalLight(0x4488ff, 0.4);
+        fill.position.set(-8, 4, -6);
+        scene.add(fill);
+        const rim = new THREE.DirectionalLight(0x88aaff, 0.3);
+        rim.position.set(-3, -6, 10);
+        scene.add(rim);
+        const grid = new THREE.GridHelper(12, 12, 0x446688, 0x224466);
+        grid.position.y = -2.2;
+        scene.add(grid);
+
+        // ----- Materials -----
+        const matErased = new THREE.MeshStandardMaterial({
+            color: 0x81c784, roughness: 0.3, metalness: 0.2,
+            emissive: 0x1a3a1a, emissiveIntensity: 0.15
+        });
+        const matProgrammed = new THREE.MeshStandardMaterial({
+            color: 0xffb74d, roughness: 0.3, metalness: 0.4,
+            emissive: 0x4a2a00, emissiveIntensity: 0.25
+        });
+        const matSubstrate = new THREE.MeshStandardMaterial({ color: 0x445566, roughness: 0.6, metalness: 0.1 });
+        const matOxide = new THREE.MeshStandardMaterial({
+            color: 0x88aacc, roughness: 0.3, metalness: 0.0,
+            transparent: true, opacity: 0.3
+        });
+        const matControl = new THREE.MeshStandardMaterial({ color: 0xbbccdd, roughness: 0.2, metalness: 0.8 });
+        const matWL = new THREE.MeshStandardMaterial({
+            color: 0x4fc3f7, emissive: 0x1a4a6a, emissiveIntensity: 0.15
+        });
+        const matBL = new THREE.MeshStandardMaterial({
+            color: 0xffd54f, emissive: 0x4a3a00, emissiveIntensity: 0.1
+        });
+        const matSSL = new THREE.MeshStandardMaterial({
+            color: 0xce93d8, emissive: 0x2a1a3a, emissiveIntensity: 0.1
+        });
+        const matHighlight = new THREE.MeshStandardMaterial({
+            color: 0xffffff, emissive: 0x4fc3f7,
+            emissiveIntensity: 0.5, transparent: true, opacity: 0.15
+        });
+
+        // ----- Build the Block -----
+        const blockGroup = new THREE.Group();
+        scene.add(blockGroup);
+
+        // Store cell objects for interaction
+        const cellObjects = [];
+
+        // Create cells in a 3D grid: strings (X) × pages (Y)
+        for (let s = 0; s < NUM_STRINGS; s++) {
+            const x = OFFSET_X + s * SPACE_X;
+            for (let p = 0; p < NUM_PAGES; p++) {
+                const y = OFFSET_Y + p * SPACE_Y;
+                const group = new THREE.Group();
+                group.position.set(x, y, 0);
+
+                // Substrate (bottom layer)
+                const sub = new THREE.Mesh(
+                    new THREE.BoxGeometry(CELL_W*0.85, 0.1, CELL_D*0.7),
+                    matSubstrate
+                );
+                sub.position.y = -CELL_H/2 - 0.05;
+                group.add(sub);
+
+                // Tunnel oxide (thin layer under floating gate)
+                const ox = new THREE.Mesh(
+                    new THREE.BoxGeometry(CELL_W*0.75, 0.04, CELL_D*0.55),
+                    matOxide
+                );
+                ox.position.y = -CELL_H*0.15;
+                group.add(ox);
+
+                // Floating gate (state-dependent color)
+                const state = cellData[s][p];
+                const fgMat = state === 0 ? matErased.clone() : matProgrammed.clone();
+                const fg = new THREE.Mesh(
+                    new THREE.BoxGeometry(CELL_W*0.6, CELL_H*0.45, CELL_D*0.5),
+                    fgMat
+                );
+                fg.position.y = 0.0;
+                fg.userData.isFG = true;
+                group.add(fg);
+
+                // Control gate (top)
+                const cg = new THREE.Mesh(
+                    new THREE.BoxGeometry(CELL_W*0.8, 0.06, CELL_D*0.65),
+                    matControl
+                );
+                cg.position.y = CELL_H*0.35;
+                group.add(cg);
+
+                // Store reference
+                const obj = {
+                    group: group,
+                    fg: fg,
+                    string: s,
+                    page: p,
+                    state: state,
+                    ring: null
+                };
+                cellObjects.push(obj);
+                blockGroup.add(group);
+
+                // Highlight ring (invisible by default)
+                const ring = new THREE.Mesh(
+                    new THREE.RingGeometry(CELL_W*0.5, CELL_W*0.65, 20),
+                    new THREE.MeshBasicMaterial({
+                        color: 0x4fc3f7,
+                        transparent: true,
+                        opacity: 0,
+                        side: THREE.DoubleSide
+                    })
+                );
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.y = CELL_H*0.5;
+                group.add(ring);
+                obj.ring = ring;
+            }
+        }
+
+        // ----- Word Lines (horizontal, at each page level) -----
+        const wlGroup = new THREE.Group();
+        blockGroup.add(wlGroup);
+
+        for (let p = 0; p < NUM_PAGES; p++) {
+            const y = OFFSET_Y + p * SPACE_Y;
+            const wl = new THREE.Mesh(
+                new THREE.BoxGeometry((NUM_STRINGS-1) * SPACE_X + 1.6, 0.03, 0.06),
+                matWL
+            );
+            wl.position.set(0, y + CELL_H*0.38, CELL_D*0.6);
+            wlGroup.add(wl);
+
+            // WL label
+            const div = document.createElement('div');
+            div.textContent = 'WL' + p;
+            div.style.cssText = 'color:#4fc3f7;font-size:9px;font-weight:600;text-shadow:0 0 10px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:1px 6px;border-radius:8px;border:1px solid #4fc3f7';
+            const label = new THREE.CSS2DObject(div);
+            label.position.set(0, y + CELL_H*0.38, CELL_D*1.0);
+            wlGroup.add(label);
+        }
+
+        // ----- Bit Lines (vertical, at each string) -----
+        const blGroup = new THREE.Group();
+        blockGroup.add(blGroup);
+
+        for (let s = 0; s < NUM_STRINGS; s++) {
+            const x = OFFSET_X + s * SPACE_X;
+            const bl = new THREE.Mesh(
+                new THREE.BoxGeometry(0.04, (NUM_PAGES-1) * SPACE_Y + 1.4, 0.04),
+                matBL
+            );
+            bl.position.set(x, 0, -CELL_D*0.6);
+            blGroup.add(bl);
+
+            // BL label
+            const div = document.createElement('div');
+            div.textContent = 'BL' + s;
+            div.style.cssText = 'color:#ffd54f;font-size:9px;font-weight:600;text-shadow:0 0 10px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:1px 6px;border-radius:8px;border:1px solid #ffd54f';
+            const label = new THREE.CSS2DObject(div);
+            label.position.set(x, (NUM_PAGES-1) * SPACE_Y/2 + OFFSET_Y + 0.7, -CELL_D*1.0);
+            blGroup.add(label);
+        }
+
+        // ----- SSL & GSL (top and bottom of each string) -----
+        const selGroup = new THREE.Group();
+        blockGroup.add(selGroup);
+
+        for (let s = 0; s < NUM_STRINGS; s++) {
+            const x = OFFSET_X + s * SPACE_X;
+            // SSL (top)
+            const ssl = new THREE.Mesh(
+                new THREE.BoxGeometry(CELL_W*0.5, 0.08, CELL_D*0.4),
+                matSSL
+            );
+            ssl.position.set(x, OFFSET_Y + NUM_PAGES * SPACE_Y + 0.25, 0);
+            selGroup.add(ssl);
+            // GSL (bottom)
+            const gsl = new THREE.Mesh(
+                new THREE.BoxGeometry(CELL_W*0.5, 0.08, CELL_D*0.4),
+                matSSL
+            );
+            gsl.position.set(x, OFFSET_Y - 0.25, 0);
+            selGroup.add(gsl);
+        }
+
+        // ----- SSL/GSL Labels -----
+        const labelGroup2 = new THREE.Group();
+        blockGroup.add(labelGroup2);
+
+        const sslDiv = document.createElement('div');
+        sslDiv.textContent = 'SSL';
+        sslDiv.style.cssText = 'color:#ce93d8;font-size:8px;font-weight:600;text-shadow:0 0 10px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:1px 6px;border-radius:8px;border:1px solid #ce93d8';
+        const sslLabel = new THREE.CSS2DObject(sslDiv);
+        sslLabel.position.set(0, OFFSET_Y + NUM_PAGES * SPACE_Y + 0.6, 0.5);
+        labelGroup2.add(sslLabel);
+
+        const gslDiv = document.createElement('div');
+        gslDiv.textContent = 'GSL';
+        gslDiv.style.cssText = 'color:#ce93d8;font-size:8px;font-weight:600;text-shadow:0 0 10px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:1px 6px;border-radius:8px;border:1px solid #ce93d8';
+        const gslLabel = new THREE.CSS2DObject(gslDiv);
+        gslLabel.position.set(0, OFFSET_Y - 0.6, 0.5);
+        labelGroup2.add(gslLabel);
+
+        // Source Line label
+        const slDiv = document.createElement('div');
+        slDiv.textContent = 'Source Line (SL)';
+        slDiv.style.cssText = 'color:#888;font-size:7px;font-weight:400;text-shadow:0 0 10px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:1px 6px;border-radius:8px;border:1px solid #555';
+        const slLabel = new THREE.CSS2DObject(slDiv);
+        slLabel.position.set(0, OFFSET_Y - 1.0, 0.7);
+        labelGroup2.add(slLabel);
+
+        // Bit Line label (additional)
+        const blDiv2 = document.createElement('div');
+        blDiv2.textContent = 'Bit Lines (BL) →';
+        blDiv2.style.cssText = 'color:#ffd54f;font-size:7px;font-weight:400;text-shadow:0 0 10px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:1px 6px;border-radius:8px;border:1px solid #ffd54f';
+        const blLabel2 = new THREE.CSS2DObject(blDiv2);
+        blLabel2.position.set(0, OFFSET_Y + NUM_PAGES * SPACE_Y + 0.9, -0.9);
+        labelGroup2.add(blLabel2);
+
+        // Word Line label (additional)
+        const wlDiv2 = document.createElement('div');
+        wlDiv2.textContent = '← Word Lines (WL)';
+        wlDiv2.style.cssText = 'color:#4fc3f7;font-size:7px;font-weight:400;text-shadow:0 0 10px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:1px 6px;border-radius:8px;border:1px solid #4fc3f7';
+        const wlLabel2 = new THREE.CSS2DObject(wlDiv2);
+        wlLabel2.position.set(0, OFFSET_Y - 1.0, 0.9);
+        labelGroup2.add(wlLabel2);
+
+        // "Block" label
+        const blockDiv = document.createElement('div');
+        blockDiv.textContent = '⚡ BLOCK (4 Pages × 4 Strings)';
+        blockDiv.style.cssText = 'color:#88aacc;font-size:10px;font-weight:600;text-shadow:0 0 20px rgba(0,0,0,0.9);background:rgba(0,0,20,0.6);padding:2px 12px;border-radius:12px;border:1px solid #4a6a8a';
+        const blockLabel = new THREE.CSS2DObject(blockDiv);
+        blockLabel.position.set(0, OFFSET_Y + NUM_PAGES * SPACE_Y + 1.4, 0);
+        labelGroup2.add(blockLabel);
+
+        // ----- Electrons for flow visualization -----
+        const electronGroup = new THREE.Group();
+        blockGroup.add(electronGroup);
+        const eMat = new THREE.MeshStandardMaterial({
+            color: 0x44ddff,
+            emissive: 0x0088ff,
+            emissiveIntensity: 0.8,
+            roughness: 0.1,
+            metalness: 0.3
+        });
+        const eGeo = new THREE.SphereGeometry(0.045, 6, 6);
+        const NUM_E = 150;
+        const electrons = [];
+        for (let i = 0; i < NUM_E; i++) {
+            const m = new THREE.Mesh(eGeo, eMat);
+            m.visible = false;
+            electronGroup.add(m);
+            electrons.push({
+                mesh: m,
+                pos: new THREE.Vector3(0, 0, 0),
+                target: new THREE.Vector3(0, 0, 0),
+                speed: 0.015 + Math.random() * 0.025,
+                active: false
+            });
+        }
+
+        // ----- Helpers -----
+        function getCellObj(s, p) {
+            return cellObjects.find(o => o.string === s && o.page === p);
+        }
+
+        function updateCellVisuals(s, p) {
+            const obj = getCellObj(s, p);
+            if (!obj) return;
+            const state = cellData[s][p];
+            obj.state = state;
+            const color = state === 0 ? 0x81c784 : 0xffb74d;
+            const emissive = state === 0 ? 0x1a3a1a : 0x4a2a00;
+            obj.fg.material.color.setHex(color);
+            obj.fg.material.emissive.setHex(emissive);
+            obj.fg.material.emissiveIntensity = state === 0 ? 0.15 : 0.3;
+        }
+
+        function updateAllVisuals() {
+            for (let s = 0; s < NUM_STRINGS; s++) {
+                for (let p = 0; p < NUM_PAGES; p++) {
+                    updateCellVisuals(s, p);
+                }
+            }
+        }
+
+        function getPageState(p) {
+            let erased = 0, programmed = 0;
+            for (let s = 0; s < NUM_STRINGS; s++) {
+                if (cellData[s][p] === 0) erased++;
+                else programmed++;
+            }
+            if (programmed === 0) return 'all_erased';
+            if (erased === 0) return 'all_programmed';
+            return 'mixed';
+        }
+
+        function updateUI() {
+            const p = selectedPage;
+            const state = getPageState(p);
+            pageDisplay.textContent = 'Page ' + p;
+            wlDisplay.textContent = 'WL' + p;
+            cellsPerPage.textContent = NUM_STRINGS;
+
+            let stateText, stateClass;
+            if (state === 'all_erased') {
+                stateText = 'ERASED (all 1s)';
+                stateClass = 'erased';
+            } else if (state === 'all_programmed') {
+                stateText = 'PROGRAMMED (all 0s)';
+                stateClass = 'programmed';
+            } else {
+                const erased = cellData.filter((_, s) => cellData[s][p] === 0).length;
+                stateText = `MIXED (${erased} erased, ${NUM_STRINGS-erased} programmed)`;
+                stateClass = 'programmed';
+            }
+            stateDisplay.textContent = stateText;
+            stateDisplay.className = 'value ' + stateClass;
+
+            // Update page select
+            pageSelect.value = p;
+
+            // Highlight selected page
+            for (const obj of cellObjects) {
+                const isSelected = (obj.page === p);
+                obj.ring.material.opacity = isSelected ? 0.5 : 0;
+            }
+
+            // Highlight WL for selected page
+            wlGroup.children.forEach((child, idx) => {
+                if (idx % 2 === 0) { // WL meshes are at even indices
+                    const isSelected = (idx / 2 === p);
+                    child.material.emissiveIntensity = isSelected ? 0.6 : 0.1;
+                    child.material.color.setHex(isSelected ? 0x80e0ff : 0x4fc3f7);
+                }
+            });
+        }
+
+        // ----- Animation System for electron flow -----
+        function animateElectrons(pathPoints, callback, flowText) {
+            if (isAnimating) {
+                animationQueue.push({ path: pathPoints, callback: callback, flowText: flowText });
+                return;
+            }
+            isAnimating = true;
+            if (flowText) flowDisplay.textContent = flowText;
+
+            electrons.forEach(e => { e.active = false; e.mesh.visible = false; });
+
+            const numActive = Math.min(NUM_E, pathPoints.length * 2);
+            const used = new Set();
+            for (let i = 0; i < numActive; i++) {
+                let idx;
+                do { idx = Math.floor(Math.random() * pathPoints.length); }
+                while (used.has(idx) && used.size < pathPoints.length);
+                used.add(idx);
+                const e = electrons[i];
+                e.active = true;
+                e.mesh.visible = true;
+                e.pos.copy(pathPoints[idx]);
+                e.mesh.position.copy(e.pos);
+                const tIdx = Math.min(idx + 1 + Math.floor(Math.random() * 4), pathPoints.length - 1);
+                e.target.copy(pathPoints[tIdx]);
+                e.speed = 0.012 + Math.random() * 0.02;
+            }
+            for (let i = numActive; i < electrons.length; i++) {
+                electrons[i].active = false;
+                electrons[i].mesh.visible = false;
+            }
+
+            let frame = 0, maxF = 350;
+            function step() {
+                let moving = false;
+                for (const e of electrons) {
+                    if (!e.active) continue;
+                    const d = new THREE.Vector3().copy(e.target).sub(e.pos);
+                    const dist = d.length();
+                    if (dist < 0.04) {
+                        const nxt = Math.floor(Math.random() * pathPoints.length);
+                        e.target.copy(pathPoints[nxt]);
+                        e.pos.copy(e.mesh.position);
+                        continue;
+                    }
+                    d.normalize().multiplyScalar(e.speed);
+                    e.pos.add(d);
+                    e.mesh.position.copy(e.pos);
+                    moving = true;
+                }
+                frame++;
+                if (moving && frame < maxF) {
+                    requestAnimationFrame(step);
+                } else {
+                    electrons.forEach(e => { e.active = false; e.mesh.visible = false; });
+                    isAnimating = false;
+                    if (flowText) flowDisplay.textContent = '⏸ Idle';
+                    if (callback) callback();
+                    if (animationQueue.length > 0) {
+                        const n = animationQueue.shift();
+                        animateElectrons(n.path, n.callback, n.flowText);
+                    }
+                }
+            }
+            step();
+        }
+
+        // ----- Path generators for operations -----
+        function generateReadPagePath(page) {
+            const pts = [];
+            // For a read, current flows through each string from top to bottom
+            // Electrons move from SSL side (top) to GSL side (bottom) through the string
+            for (let s = 0; s < NUM_STRINGS; s++) {
+                const x = OFFSET_X + s * SPACE_X;
+                const state = cellData[s][page];
+                if (state === 0) {
+                    // Erased: current flows through the entire string
+                    for (let i = 0; i < 20; i++) {
+                        const t = i / 19;
+                        const yPos = OFFSET_Y + NUM_PAGES * SPACE_Y + 0.3 - t * ((NUM_PAGES-1) * SPACE_Y + 1.2);
+                        const xOff = (Math.random() - 0.5) * 0.2;
+                        const zOff = (Math.random() - 0.5) * 0.2;
+                        pts.push(new THREE.Vector3(x + xOff, yPos, zOff));
+                    }
+                } else {
+                    // Programmed: no current flow, just jitter near the cell
+                    const y = OFFSET_Y + page * SPACE_Y;
+                    for (let i = 0; i < 6; i++) {
+                        const xOff = (Math.random() - 0.5) * 0.3;
+                        const yOff = (Math.random() - 0.5) * 0.3;
+                        const zOff = (Math.random() - 0.5) * 0.3;
+                        pts.push(new THREE.Vector3(x + xOff, y + yOff, zOff));
+                    }
+                }
+            }
+            return pts;
+        }
+
+        function generateProgramPagePath(page) {
+            const pts = [];
+            // Program: electrons tunnel from channel into floating gates of all cells on this page
+            for (let s = 0; s < NUM_STRINGS; s++) {
+                const x = OFFSET_X + s * SPACE_X;
+                const y = OFFSET_Y + page * SPACE_Y;
+                // Electrons come from channel (below) and move up into floating gate
+                for (let i = 0; i < 25; i++) {
+                    const t = i / 24;
+                    const yPos = y - 0.2 + t * 0.35;
+                    const xOff = (Math.random() - 0.5) * 0.2;
+                    const zOff = (Math.random() - 0.5) * 0.2;
+                    pts.push(new THREE.Vector3(x + xOff, yPos, zOff));
+                }
+                // Accumulate in floating gate
+                for (let i = 0; i < 15; i++) {
+                    const xOff = (Math.random() - 0.5) * 0.15;
+                    const yOff = (Math.random() - 0.5) * 0.06;
+                    const zOff = (Math.random() - 0.5) * 0.15;
+                    pts.push(new THREE.Vector3(x + xOff, y + yOff, zOff));
+                }
+            }
+            return pts;
+        }
+
+        function generateEraseBlockPath() {
+            const pts = [];
+            // Erase: electrons tunnel out of all floating gates in the block
+            for (let s = 0; s < NUM_STRINGS; s++) {
+                const x = OFFSET_X + s * SPACE_X;
+                for (let p = 0; p < NUM_PAGES; p++) {
+                    const y = OFFSET_Y + p * SPACE_Y;
+                    if (cellData[s][p] === 1) {
+                        // Only programmed cells release electrons
+                        for (let i = 0; i < 15; i++) {
+                            const t = i / 14;
+                            const yPos = y + 0.06 - t * 0.35;
+                            const xOff = (Math.random() - 0.5) * 0.2;
+                            const zOff = (Math.random() - 0.5) * 0.2;
+                            pts.push(new THREE.Vector3(x + xOff, yPos, zOff));
+                        }
+                    }
+                }
+            }
+            return pts;
+        }
+
+        // ----- Operations -----
+        function doProgramPage() {
+            const p = selectedPage;
+            // Check if any cell on this page is already programmed
+            let allProgrammed = true;
+            for (let s = 0; s < NUM_STRINGS; s++) {
+                if (cellData[s][p] === 0) { allProgrammed = false; break; }
+            }
+            if (allProgrammed) {
+                console.log('Page already fully programmed.');
+                return;
+            }
+
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateProgramPagePath(p),
+                    callback: () => {
+                        for (let s = 0; s < NUM_STRINGS; s++) {
+                            cellData[s][p] = 1;
+                            updateCellVisuals(s, p);
+                        }
+                        updateUI();
+                    },
+                    flowText: '⬆ Programming Page ' + p + '...'
+                });
+                return;
+            }
+
+            const path = generateProgramPagePath(p);
+            biasDisplay.textContent = '⚡ V_CG=18V, FN Tunneling (Page ' + p + ')';
+            animateElectrons(path, () => {
+                for (let s = 0; s < NUM_STRINGS; s++) {
+                    cellData[s][p] = 1;
+                    updateCellVisuals(s, p);
+                }
+                updateUI();
+                biasDisplay.textContent = '⚡ Standby';
+            }, '⬆ Programming Page ' + p + '...');
+        }
+
+        function doReadPage() {
+            const p = selectedPage;
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateReadPagePath(p),
+                    callback: null,
+                    flowText: '🔍 Reading Page ' + p + '...'
+                });
+                return;
+            }
+
+            const path = generateReadPagePath(p);
+            const state = getPageState(p);
+            biasDisplay.textContent = '⚡ V_CG=V_read, V_DS=small (Page ' + p + ')';
+            let flowText;
+            if (state === 'all_erased') {
+                flowText = '➡ All cells conduct → Read = 1111';
+            } else if (state === 'all_programmed') {
+                flowText = '⛔ No cells conduct → Read = 0000';
+            } else {
+                const erased = cellData.filter((_, s) => cellData[s][p] === 0).length;
+                flowText = '🔀 ' + erased + ' cells conduct, ' + (NUM_STRINGS-erased) + ' blocked';
+            }
+            animateElectrons(path, () => {
+                updateUI();
+                biasDisplay.textContent = '⚡ Standby';
+            }, flowText);
+        }
+
+        function doEraseBlock() {
+            // Check if any cell is programmed
+            let hasProgrammed = false;
+            for (let s = 0; s < NUM_STRINGS; s++) {
+                for (let p = 0; p < NUM_PAGES; p++) {
+                    if (cellData[s][p] === 1) { hasProgrammed = true; break; }
+                }
+                if (hasProgrammed) break;
+            }
+            if (!hasProgrammed) {
+                console.log('Block already erased.');
+                return;
+            }
+
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateEraseBlockPath(),
+                    callback: () => {
+                        for (let s = 0; s < NUM_STRINGS; s++) {
+                            for (let p = 0; p < NUM_PAGES; p++) {
+                                cellData[s][p] = 0;
+                                updateCellVisuals(s, p);
+                            }
+                        }
+                        updateUI();
+                    },
+                    flowText: '⬇ Erasing Block...'
+                });
+                return;
+            }
+
+            const path = generateEraseBlockPath();
+            biasDisplay.textContent = '⚡ V_sub=18V, FN Tunneling (BLOCK ERASE)';
+            animateElectrons(path, () => {
+                for (let s = 0; s < NUM_STRINGS; s++) {
+                    for (let p = 0; p < NUM_PAGES; p++) {
+                        cellData[s][p] = 0;
+                        updateCellVisuals(s, p);
+                    }
+                }
+                updateUI();
+                biasDisplay.textContent = '⚡ Standby';
+            }, '⬇ Erasing Block...');
+        }
+
+        function resetView() {
+            camera.position.set(6, 5, 10);
+            orbitControls.target.set(0, 0, 0);
+            orbitControls.update();
+        }
+
+        // ----- Raycaster for cell selection (highlight string) -----
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        function onCellClick(event) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            const meshes = [];
+            for (const obj of cellObjects) {
+                obj.group.children.forEach(child => {
+                    if (child.isMesh) meshes.push(child);
+                });
+            }
+
+            const intersects = raycaster.intersectObjects(meshes);
+            if (intersects.length > 0) {
+                const hit = intersects[0].object;
+                let parent = hit.parent;
+                while (parent && !parent.userData.isCell) {
+                    parent = parent.parent;
+                }
+                for (const obj of cellObjects) {
+                    if (obj.group === hit.parent || obj.group === hit.parent.parent) {
+                        // Select the page of the clicked cell
+                        selectedPage = obj.page;
+                        // Also highlight which string was clicked
+                        selectedString = obj.string;
+                        updateUI();
+                        break;
+                    }
+                }
+            }
+        }
+
+        // ----- UI Events -----
+        document.getElementById('btn-write').addEventListener('click', doProgramPage);
+        document.getElementById('btn-read').addEventListener('click', doReadPage);
+        document.getElementById('btn-erase').addEventListener('click', doEraseBlock);
+        document.getElementById('btn-reset').addEventListener('click', resetView);
+
+        pageSelect.addEventListener('change', (e) => {
+            selectedPage = parseInt(e.target.value);
+            updateUI();
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') doReadPage();
+            if (e.key === 'w' || e.key === 'W') doProgramPage();
+            if (e.key === 'e' || e.key === 'E') doEraseBlock();
+        });
+
+        renderer.domElement.addEventListener('click', onCellClick);
+
+        // ----- Init -----
+        // Mark cell groups
+        for (const obj of cellObjects) {
+            obj.group.userData.isCell = true;
+        }
+
+        // Set some initial programmed cells for demo
+        // Page 1: all programmed
+        for (let s = 0; s < NUM_STRINGS; s++) {
+            cellData[s][1] = 1;
+        }
+        // Page 2: mixed
+        cellData[0][2] = 1;
+        cellData[1][2] = 1;
+        // Page 3: some programmed
+        cellData[2][3] = 1;
+
+        updateAllVisuals();
+        selectedPage = 0;
+        updateUI();
+
+        biasDisplay.textContent = '⚡ Standby';
+        flowDisplay.textContent = '⏸ Idle';
+
+        // ----- Resize -----
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ----- Animation loop -----
+        function animate() {
+            requestAnimationFrame(animate);
+            orbitControls.update();
+            renderer.render(scene, camera);
+            labelRenderer.render(scene, camera);
+        }
+        animate();
+
+        console.log('✅ NAND Architecture (Strings, Pages, Blocks) loaded.');
+        console.log('[R]ead Page  [W]rite (Program) Page  [E]rase Block');
+        console.log('Click a cell to select its page.');
+
+    })();
+    </script>
+</body>
+</html>

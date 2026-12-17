@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3D Drude Model – Electron Scattering</title>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, sans-serif; background: #0a0a1a; }
+    #overlay {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 10;
+    }
+    #info {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      color: #eee;
+      background: rgba(10, 10, 30, 0.85);
+      padding: 15px 25px;
+      border-radius: 12px;
+      border-left: 4px solid #4CAF50;
+      backdrop-filter: blur(4px);
+      max-width: 320px;
+      box-shadow: 0 4px 30px rgba(0,0,0,0.7);
+      pointer-events: none;
+    }
+    #info h2 { margin: 0 0 6px 0; font-weight: 300; letter-spacing: 1px; }
+    #info h2 span { color: #4CAF50; font-weight: 600; }
+    #info .disclaimer {
+      font-size: 12px;
+      opacity: 0.7;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #333;
+      font-style: italic;
+    }
+    #stats {
+      position: absolute;
+      bottom: 100px;
+      left: 20px;
+      color: #ccc;
+      background: rgba(0,0,0,0.6);
+      padding: 12px 18px;
+      border-radius: 8px;
+      font-family: monospace;
+      font-size: 15px;
+      backdrop-filter: blur(2px);
+      border: 1px solid #2a2a4a;
+      pointer-events: none;
+    }
+    #stats span { color: #88ddff; }
+    #controls {
+      position: absolute;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(20, 20, 40, 0.9);
+      backdrop-filter: blur(10px);
+      padding: 15px 30px;
+      border-radius: 60px;
+      display: flex;
+      gap: 25px;
+      align-items: center;
+      color: white;
+      border: 1px solid #3a3a5a;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.8);
+      pointer-events: auto;
+      flex-wrap: wrap;
+      justify-content: center;
+      z-index: 20;
+    }
+    #controls button {
+      padding: 8px 22px;
+      font-size: 16px;
+      font-weight: 600;
+      border: none;
+      border-radius: 40px;
+      cursor: pointer;
+      background: #2a7a3a;
+      color: white;
+      transition: 0.2s;
+      letter-spacing: 0.5px;
+      pointer-events: auto;
+    }
+    #controls button:hover { background: #3a9a4a; transform: scale(1.03); }
+    #controls button.off { background: #7a2a2a; }
+    #controls button.off:hover { background: #9a3a3a; }
+    #controls label { font-size: 14px; display: flex; align-items: center; gap: 10px; }
+    #controls input[type="range"] {
+      width: 130px;
+      cursor: pointer;
+      background: #444;
+      height: 4px;
+      border-radius: 2px;
+      -webkit-appearance: none;
+    }
+    #controls input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #4CAF50;
+      cursor: pointer;
+    }
+    #temp-label {
+      color: #ffaa66;
+      font-weight: 500;
+    }
+    @media (max-width: 700px) {
+      #controls { flex-direction: column; gap: 10px; width: 90%; border-radius: 20px; padding: 15px; bottom: 15px; }
+      #info { max-width: 200px; padding: 10px 15px; font-size: 12px; }
+      #stats { bottom: 170px; font-size: 12px; padding: 8px 12px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="overlay">
+    <div id="info">
+      <h2>⚡ <span>Drude Model</span> (Classical)</h2>
+      <div style="font-size:13px; opacity:0.9;">Electron scattering by lattice vibrations</div>
+      <div class="disclaimer">
+        ⚠️ Quantum reality: electrons are waves. This is a classical <br>
+        approximation to visualize <strong>drift velocity</strong> and <strong>phonon scattering</strong>.
+      </div>
+    </div>
+    <div id="stats">
+      <div>Drift velocity (v<sub>d</sub>): <span id="driftVal">0.000</span></div>
+      <div>Avg. speed (thermal): <span id="speedVal">0.000</span></div>
+      <div>Scattering events: <span id="scatterVal">0</span></div>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button id="toggleBtn">▶ Apply Field</button>
+    <label>E-field strength <input type="range" id="fieldSlider" min="0" max="1.0" step="0.01" value="0.4"></label>
+    <label id="temp-label">🌡️ Lattice vibration <input type="range" id="tempSlider" min="0" max="2.0" step="0.05" value="1.0"></label>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // ----- SCIENTIFIC PARAMETERS (Drude model) -----
+    const CONFIG = {
+      numElectrons: 250,
+      latticeSpacing: 2.8,
+      gridSize: 10,          // atoms per side (10x10x10)
+      electronRadius: 0.3,
+      atomRadius: 0.55,
+      dt: 0.035,
+      baseCollisionProb: 0.025, // base scattering rate
+      mass: 1.0,
+      charge: 1.0,
+    };
+
+    const HALF = (CONFIG.gridSize - 1) * CONFIG.latticeSpacing / 2;
+    const BOUNDARY = HALF + 1.2; // walls slightly outside atoms
+
+    // ----- SCENE SETUP -----
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0a1a);
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth/window.innerHeight, 0.1, 200);
+    camera.position.set(30, 22, 35);
+    camera.lookAt(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.autoRotate = false;
+    controls.target.set(0, 0, 0);
+    controls.maxDistance = 80;
+    controls.minDistance = 10;
+
+    // ----- LIGHTING -----
+    const ambient = new THREE.AmbientLight(0x334466, 0.6);
+    scene.add(ambient);
+    
+    const mainLight = new THREE.DirectionalLight(0xffffff, 1.8);
+    mainLight.position.set(15, 30, 20);
+    mainLight.castShadow = true;
+    scene.add(mainLight);
+    
+    const fillLight = new THREE.DirectionalLight(0x4488cc, 0.6);
+    fillLight.position.set(-20, 10, -15);
+    scene.add(fillLight);
+    
+    const rimLight = new THREE.DirectionalLight(0x88aaff, 0.4);
+    rimLight.position.set(-5, -10, 25);
+    scene.add(rimLight);
+
+    // Add a subtle grid floor for depth (optional)
+    const gridHelper = new THREE.GridHelper(40, 20, 0x446688, 0x224466);
+    gridHelper.position.y = -HALF - 1.5;
+    scene.add(gridHelper);
+
+    // ----- CREATE LATTICE (Atoms with vibration) -----
+    const atomGroup = new THREE.Group();
+    const atomGeo = new THREE.SphereGeometry(CONFIG.atomRadius, 24, 24);
+    const atomMat = new THREE.MeshStandardMaterial({
+      color: 0x8899aa,
+      roughness: 0.5,
+      metalness: 0.3,
+      emissive: 0x112233,
+      emissiveIntensity: 0.2
+    });
+
+    const atomPositions = [];
+    const atomMeshes = [];
+    const halfOffset = (CONFIG.gridSize - 1) * CONFIG.latticeSpacing / 2;
+
+    for (let ix = 0; ix < CONFIG.gridSize; ix++) {
+      for (let iy = 0; iy < CONFIG.gridSize; iy++) {
+        for (let iz = 0; iz < CONFIG.gridSize; iz++) {
+          const x = ix * CONFIG.latticeSpacing - halfOffset;
+          const y = iy * CONFIG.latticeSpacing - halfOffset;
+          const z = iz * CONFIG.latticeSpacing - halfOffset;
+          const mesh = new THREE.Mesh(atomGeo, atomMat.clone());
+          mesh.position.set(x, y, z);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          atomGroup.add(mesh);
+          atomPositions.push({ x, y, z });
+          atomMeshes.push(mesh);
+        }
+      }
+    }
+    scene.add(atomGroup);
+
+    // Store original positions for vibration
+    const originalPositions = atomPositions.map(p => ({ x: p.x, y: p.y, z: p.z }));
+
+    // ----- CREATE ELECTRONS -----
+    const electronMat = new THREE.MeshStandardMaterial({
+      color: 0x44ccff,
+      emissive: 0x0066cc,
+      emissiveIntensity: 0.5,
+      roughness: 0.1,
+      metalness: 0.9,
+      transparent: true,
+      opacity: 0.9
+    });
+    const electronGeo = new THREE.SphereGeometry(CONFIG.electronRadius, 16, 16);
+
+    const electrons = [];
+    const boundaryMargin = BOUNDARY - 0.5;
+
+    function randomThermalVelocity(scale = 1.0) {
+      // Uniform direction with exponential-like speed distribution (Maxwell approx)
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const speed = (0.4 + Math.random() * 0.8) * scale;
+      return {
+        vx: speed * Math.sin(phi) * Math.cos(theta),
+        vy: speed * Math.sin(phi) * Math.sin(theta),
+        vz: speed * Math.cos(phi)
+      };
+    }
+
+    for (let i = 0; i < CONFIG.numElectrons; i++) {
+      // Random position inside the box, avoiding exact atom centers
+      let pos;
+      let attempts = 0;
+      do {
+        pos = new THREE.Vector3(
+          (Math.random() - 0.5) * 2 * boundaryMargin,
+          (Math.random() - 0.5) * 2 * boundaryMargin,
+          (Math.random() - 0.5) * 2 * boundaryMargin
+        );
+        attempts++;
+      } while (attempts < 100 && atomPositions.some(a => 
+        Math.sqrt((a.x-pos.x)**2 + (a.y-pos.y)**2 + (a.z-pos.z)**2) < CONFIG.latticeSpacing * 0.35
+      ));
+      
+      const mesh = new THREE.Mesh(electronGeo, electronMat.clone());
+      mesh.position.copy(pos);
+      mesh.castShadow = true;
+      scene.add(mesh);
+
+      const vel = randomThermalVelocity(1.0);
+      electrons.push({
+        mesh: mesh,
+        vx: vel.vx,
+        vy: vel.vy,
+        vz: vel.vz,
+      });
+    }
+
+    // ----- FIELD ARROWS (Visual representation of E-field) -----
+    const arrowGroup = new THREE.Group();
+    const arrowColor = 0xffaa44;
+    for (let i = -3; i <= 3; i++) {
+      for (let j = -2; j <= 2; j++) {
+        const arrow = new THREE.ArrowHelper(
+          new THREE.Vector3(1, 0, 0),
+          new THREE.Vector3(-HALF - 2, i * 3.5, j * 3.5),
+          2.5,
+          arrowColor,
+          0.6,
+          0.4
+        );
+        arrowGroup.add(arrow);
+      }
+    }
+    scene.add(arrowGroup);
+
+    // ----- STATE VARIABLES -----
+    let fieldStrength = 0.4;
+    let fieldOn = false;
+    let temperatureScale = 1.0; // controls atom vibration amplitude & thermal velocity
+    let scatterCounter = 0;
+
+    // DOM refs
+    const toggleBtn = document.getElementById('toggleBtn');
+    const fieldSlider = document.getElementById('fieldSlider');
+    const tempSlider = document.getElementById('tempSlider');
+    const driftSpan = document.getElementById('driftVal');
+    const speedSpan = document.getElementById('speedVal');
+    const scatterSpan = document.getElementById('scatterVal');
+
+    toggleBtn.addEventListener('click', () => {
+      fieldOn = !fieldOn;
+      toggleBtn.textContent = fieldOn ? '⏹ Stop Field' : '▶ Apply Field';
+      toggleBtn.className = fieldOn ? '' : 'off';
+    });
+
+    fieldSlider.addEventListener('input', (e) => {
+      fieldStrength = parseFloat(e.target.value);
+    });
+
+    tempSlider.addEventListener('input', (e) => {
+      temperatureScale = parseFloat(e.target.value);
+    });
+
+    // ----- HELPER: Reflect velocity if hitting the box walls -----
+    function reflectIfNeeded(pos, vel) {
+      const margin = CONFIG.atomRadius + CONFIG.electronRadius + 0.1;
+      const limit = BOUNDARY - margin;
+      let hit = false;
+      if (pos.x > limit) { pos.x = limit; vel.vx = -Math.abs(vel.vx); hit = true; }
+      if (pos.x < -limit) { pos.x = -limit; vel.vx = Math.abs(vel.vx); hit = true; }
+      if (pos.y > limit) { pos.y = limit; vel.vy = -Math.abs(vel.vy); hit = true; }
+      if (pos.y < -limit) { pos.y = -limit; vel.vy = Math.abs(vel.vy); hit = true; }
+      if (pos.z > limit) { pos.z = limit; vel.vz = -Math.abs(vel.vz); hit = true; }
+      if (pos.z < -limit) { pos.z = -limit; vel.vz = Math.abs(vel.vz); hit = true; }
+      return hit;
+    }
+
+    // ----- ANIMATION LOOP -----
+    let totalVx = 0;
+    let totalSpeed = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // 1. Update atom positions (thermal vibration / phonons)
+      const vibAmp = 0.08 * temperatureScale;
+      for (let i = 0; i < atomMeshes.length; i++) {
+        const mesh = atomMeshes[i];
+        const orig = originalPositions[i];
+        // Simple pseudo-random vibration using sine waves with different frequencies
+        const time = performance.now() / 1000;
+        const seed = i * 0.1;
+        mesh.position.x = orig.x + vibAmp * (Math.sin(time * 1.3 + seed) * 0.7 + Math.cos(time * 0.9 + seed * 2) * 0.3);
+        mesh.position.y = orig.y + vibAmp * (Math.sin(time * 1.7 + seed * 3) * 0.6 + Math.cos(time * 1.1 + seed) * 0.4);
+        mesh.position.z = orig.z + vibAmp * (Math.sin(time * 0.8 + seed * 5) * 0.8 + Math.cos(time * 1.4 + seed * 2) * 0.2);
+      }
+
+      // 2. Update electrons
+      totalVx = 0;
+      totalSpeed = 0;
+      const collisionProb = CONFIG.baseCollisionProb * (0.5 + temperatureScale * 0.5); // hotter = more scattering
+
+      for (let e of electrons) {
+        // Apply electric field (acceleration) if on
+        if (fieldOn) {
+          e.vx += (CONFIG.charge / CONFIG.mass) * fieldStrength * CONFIG.dt;
+        }
+
+        // ---- Scattering (electron-phonon) ----
+        if (Math.random() < collisionProb) {
+          // Randomize velocity (thermalize) - loses drift memory
+          const th = randomThermalVelocity(0.7 + temperatureScale * 0.5);
+          e.vx = th.vx;
+          e.vy = th.vy;
+          e.vz = th.vz;
+          scatterCounter++;
+        }
+
+        // Update position
+        e.mesh.position.x += e.vx * CONFIG.dt;
+        e.mesh.position.y += e.vy * CONFIG.dt;
+        e.mesh.position.z += e.vz * CONFIG.dt;
+
+        // Reflect off walls (physical boundary, not wrapping)
+        reflectIfNeeded(e.mesh.position, e);
+
+        // Accumulate stats
+        totalVx += e.vx;
+        totalSpeed += Math.sqrt(e.vx*e.vx + e.vy*e.vy + e.vz*e.vz);
+      }
+
+      // 3. Update UI stats
+      const avgVx = totalVx / CONFIG.numElectrons;
+      const avgSpeed = totalSpeed / CONFIG.numElectrons;
+      driftSpan.textContent = avgVx.toFixed(4);
+      speedSpan.textContent = avgSpeed.toFixed(3);
+      scatterSpan.textContent = scatterCounter;
+
+      // 4. Toggle arrow visibility based on field
+      arrowGroup.visible = fieldOn;
+      // Adjust arrow length based on field strength
+      arrowGroup.children.forEach(child => {
+        if (child.isArrowHelper) {
+          child.setLength(1.5 + fieldStrength * 3, 0.6, 0.4);
+        }
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // ----- RESIZE HANDLER -----
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    console.log('✅ 3D Drude Simulator (scientifically honest) loaded.');
+  </script>
+</body>
+</html>

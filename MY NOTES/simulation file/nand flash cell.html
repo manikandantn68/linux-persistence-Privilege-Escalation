@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D NAND Flash Cell – Realistic Simulator</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #0a0a1a; font-family: 'Segoe UI', Tahoma, sans-serif; color: #eee; }
+        #info {
+            position: absolute; top: 20px; left: 20px;
+            background: rgba(10,10,30,0.88); padding: 16px 22px; border-radius: 12px;
+            border-left: 5px solid #4fc3f7;
+            backdrop-filter: blur(6px);
+            max-width: 320px; pointer-events: none; z-index: 10;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.7);
+        }
+        #info h1 { margin:0 0 4px; font-size:22px; font-weight:300; letter-spacing:1px; }
+        #info h1 span { color:#4fc3f7; font-weight:600; }
+        #info .sub { font-size:13px; opacity:0.7; margin-top:4px; }
+        #info .disclaimer {
+            font-size:11px; opacity:0.5; margin-top:10px; padding-top:10px;
+            border-top:1px solid #2a2a4a; font-style:italic;
+        }
+        #status {
+            position: absolute; bottom: 140px; left: 20px;
+            background: rgba(0,0,0,0.75); padding: 14px 20px; border-radius: 10px;
+            font-family: 'Courier New', monospace; font-size: 14px;
+            border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            pointer-events: none; z-index: 10; min-width: 200px;
+        }
+        #status .label { opacity:0.6; font-size:11px; text-transform:uppercase; letter-spacing:1px; }
+        #status .value { color:#4fc3f7; font-size:17px; font-weight:600; }
+        #status .value.programmed { color:#ffb74d; }
+        #status .value.erased { color:#81c784; }
+        #status .bias { margin-top:6px; font-size:12px; opacity:0.7; }
+        #controls {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            background: rgba(20,20,40,0.92); backdrop-filter: blur(12px);
+            padding: 16px 28px; border-radius: 60px;
+            display: flex; gap: 18px; align-items: center; flex-wrap: wrap; justify-content: center;
+            border: 1px solid #3a4a6a; box-shadow: 0 4px 30px rgba(0,0,0,0.8);
+            z-index: 20; pointer-events: auto;
+        }
+        #controls button {
+            padding: 10px 26px; font-size: 15px; font-weight: 600;
+            border: none; border-radius: 40px; cursor: pointer;
+            transition: 0.2s; letter-spacing: 0.5px; color: white;
+        }
+        #controls button:hover { transform:scale(1.05); filter:brightness(1.2); }
+        #controls button:active { transform:scale(0.95); }
+        #btn-read { background:#2a7a8a; }
+        #btn-write { background:#d48a2a; }
+        #btn-erase { background:#8a3a3a; }
+        #btn-reset { background:#3a4a6a; }
+        #controls .badge { color:#aaa; font-size:12px; padding:0 8px; border-right:1px solid #3a4a6a; }
+        @media (max-width:700px) {
+            #controls { flex-direction:column; gap:10px; width:92%; border-radius:20px; padding:16px; bottom:15px; }
+            #info { max-width:200px; padding:12px 16px; font-size:12px; top:10px; left:10px; }
+            #status { bottom:200px; left:10px; font-size:13px; padding:10px 14px; min-width:150px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info">
+        <h1>⚡ <span>NAND</span> Flash Cell</h1>
+        <div class="sub">Floating‑gate transistor · 1‑bit storage</div>
+        <div class="disclaimer">
+            ⚠️ Simplified 3D model. Real devices use quantum tunneling &amp; complex doping.
+        </div>
+    </div>
+
+    <div id="status">
+        <div class="label">Cell State</div>
+        <div class="value" id="stateDisplay">ERASED (1)</div>
+        <div style="margin-top:4px; font-size:12px; opacity:0.6;">
+            Floating gate: <span id="fgChargeDisplay">empty</span>
+        </div>
+        <div class="bias" id="biasDisplay">Bias: V<sub>CG</sub>=0V, V<sub>sub</sub>=0V</div>
+    </div>
+
+    <div id="controls">
+        <button id="btn-read">🔍 Read</button>
+        <button id="btn-write">✏️ Write (Program)</button>
+        <button id="btn-erase">🗑️ Erase</button>
+        <button id="btn-reset">⟲ Reset View</button>
+        <span class="badge">drag to rotate · scroll to zoom</span>
+    </div>
+
+    <!-- Three.js and helpers (script tags) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/renderers/CSS2DRenderer.js"></script>
+
+    <script>
+        (function() {
+            // ----- DOM refs -----
+            const stateDisplay = document.getElementById('stateDisplay');
+            const fgChargeDisplay = document.getElementById('fgChargeDisplay');
+            const biasDisplay = document.getElementById('biasDisplay');
+
+            // ----- SCENE SETUP -----
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a1a);
+
+            const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(12, 8, 16);
+            camera.lookAt(0, 0, 0);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.0;
+            document.body.appendChild(renderer.domElement);
+
+            const labelRenderer = new THREE.CSS2DRenderer();
+            labelRenderer.setSize(window.innerWidth, window.innerHeight);
+            labelRenderer.domElement.style.position = 'absolute';
+            labelRenderer.domElement.style.top = '0px';
+            labelRenderer.domElement.style.left = '0px';
+            labelRenderer.domElement.style.pointerEvents = 'none';
+            document.body.appendChild(labelRenderer.domElement);
+
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.08;
+            controls.autoRotate = false;
+            controls.target.set(0, 0, 0);
+            controls.minDistance = 5;
+            controls.maxDistance = 40;
+
+            // ----- LIGHTING -----
+            const ambient = new THREE.AmbientLight(0x334466, 0.7);
+            scene.add(ambient);
+            const mainLight = new THREE.DirectionalLight(0xffeedd, 2.0);
+            mainLight.position.set(10, 20, 15);
+            mainLight.castShadow = true;
+            scene.add(mainLight);
+            const fillLight = new THREE.DirectionalLight(0x4488ff, 0.6);
+            fillLight.position.set(-15, 5, -10);
+            scene.add(fillLight);
+            const rimLight = new THREE.DirectionalLight(0x88aaff, 0.4);
+            rimLight.position.set(-5, -10, 20);
+            scene.add(rimLight);
+
+            const gridHelper = new THREE.GridHelper(20, 20, 0x446688, 0x224466);
+            gridHelper.position.y = -3.5;
+            scene.add(gridHelper);
+
+            // ----- BUILD THE NAND CELL (layered structure) -----
+            const cellGroup = new THREE.Group();
+            scene.add(cellGroup);
+
+            // Materials
+            const matSubstrate = new THREE.MeshStandardMaterial({ color: 0x556677, roughness: 0.6, metalness: 0.1 });
+            const matOxide = new THREE.MeshStandardMaterial({ color: 0x88aacc, roughness: 0.3, metalness: 0.0, transparent: true, opacity: 0.45 });
+            const matFloatingGate = new THREE.MeshStandardMaterial({ color: 0xffaa44, roughness: 0.3, metalness: 0.7, emissive: 0x442200, emissiveIntensity: 0.1 });
+            const matControlGate = new THREE.MeshStandardMaterial({ color: 0xccccdd, roughness: 0.2, metalness: 0.9 });
+            const matSourceDrain = new THREE.MeshStandardMaterial({ color: 0x88aadd, roughness: 0.4, metalness: 0.3 });
+            const matChannel = new THREE.MeshStandardMaterial({ color: 0x3a5a7a, roughness: 0.5, metalness: 0.2 });
+
+            // ---- Substrate (P-well) ----
+            const substrateGeo = new THREE.BoxGeometry(6.0, 1.2, 4.0);
+            const substrate = new THREE.Mesh(substrateGeo, matSubstrate);
+            substrate.position.y = -1.8;
+            substrate.castShadow = true;
+            substrate.receiveShadow = true;
+            cellGroup.add(substrate);
+
+            // ---- Channel region (on top of substrate) ----
+            const channelGeo = new THREE.BoxGeometry(4.0, 0.3, 2.0);
+            const channel = new THREE.Mesh(channelGeo, matChannel);
+            channel.position.set(0, -1.1, 0);
+            channel.castShadow = true;
+            channel.receiveShadow = true;
+            cellGroup.add(channel);
+
+            // ---- Source & Drain (diffusion regions) ----
+            const sdGeo = new THREE.BoxGeometry(0.8, 0.5, 1.6);
+            const source = new THREE.Mesh(sdGeo, matSourceDrain);
+            source.position.set(-2.4, -0.95, 0);
+            source.castShadow = true;
+            cellGroup.add(source);
+            const drain = new THREE.Mesh(sdGeo, matSourceDrain);
+            drain.position.set(2.4, -0.95, 0);
+            drain.castShadow = true;
+            cellGroup.add(drain);
+
+            // ---- Tunnel Oxide (thin layer) ----
+            const toxGeo = new THREE.BoxGeometry(3.6, 0.15, 1.8);
+            const tox = new THREE.Mesh(toxGeo, matOxide);
+            tox.position.set(0, -0.7, 0);
+            cellGroup.add(tox);
+
+            // ---- Floating Gate (the key storage element) ----
+            const fgGeo = new THREE.BoxGeometry(2.8, 0.5, 1.4);
+            const fg = new THREE.Mesh(fgGeo, matFloatingGate);
+            fg.position.set(0, -0.25, 0);
+            fg.castShadow = true;
+            fg.receiveShadow = true;
+            cellGroup.add(fg);
+            const floatingGate = fg;
+
+            // ---- Interpoly Dielectric (ONO stack) ----
+            const ipdGeo = new THREE.BoxGeometry(3.2, 0.2, 1.6);
+            const ipd = new THREE.Mesh(ipdGeo, matOxide);
+            ipd.position.set(0, 0.2, 0);
+            cellGroup.add(ipd);
+
+            // ---- Control Gate (top electrode) ----
+            const cgGeo = new THREE.BoxGeometry(3.8, 0.5, 2.0);
+            const cg = new THREE.Mesh(cgGeo, matControlGate);
+            cg.position.set(0, 0.7, 0);
+            cg.castShadow = true;
+            cg.receiveShadow = true;
+            cellGroup.add(cg);
+
+            // ---- Terminal labels (CSS2DRenderer) ----
+            function makeLabel(text, pos, color = '#88ccff') {
+                const div = document.createElement('div');
+                div.textContent = text;
+                div.style.color = color;
+                div.style.fontSize = '14px';
+                div.style.fontWeight = '600';
+                div.style.textShadow = '0 0 10px rgba(0,0,0,0.8)';
+                div.style.background = 'rgba(0,0,0,0.5)';
+                div.style.padding = '2px 10px';
+                div.style.borderRadius = '12px';
+                div.style.border = '1px solid ' + color;
+                const label = new THREE.CSS2DObject(div);
+                label.position.copy(pos);
+                return label;
+            }
+
+            cellGroup.add(makeLabel('Control Gate (WL)', new THREE.Vector3(0, 1.5, 0), '#ddddff'));
+            cellGroup.add(makeLabel('Floating Gate', new THREE.Vector3(0, -0.25, 1.8), '#ffaa44'));
+            cellGroup.add(makeLabel('Tunnel Oxide (SiO₂)', new THREE.Vector3(0, -0.7, 2.2), '#88aacc'));
+            cellGroup.add(makeLabel('Channel', new THREE.Vector3(0, -1.1, 2.4), '#3a5a7a'));
+            cellGroup.add(makeLabel('Substrate (P-well)', new THREE.Vector3(0, -2.4, 3.0), '#556677'));
+            cellGroup.add(makeLabel('Source (n⁺)', new THREE.Vector3(-2.8, -0.8, 1.8), '#88aadd'));
+            cellGroup.add(makeLabel('Drain (n⁺)', new THREE.Vector3(2.8, -0.8, 1.8), '#88aadd'));
+
+            // ---- Electrons (particle system) ----
+            const electronGroup = new THREE.Group();
+            cellGroup.add(electronGroup);
+
+            const electronMat = new THREE.MeshStandardMaterial({
+                color: 0x44ddff,
+                emissive: 0x0088ff,
+                emissiveIntensity: 0.8,
+                roughness: 0.1,
+                metalness: 0.3
+            });
+            const electronGeo = new THREE.SphereGeometry(0.13, 8, 8);
+
+            const NUM_ELECTRONS = 60;
+            const electrons = [];
+            for (let i = 0; i < NUM_ELECTRONS; i++) {
+                const mesh = new THREE.Mesh(electronGeo, electronMat);
+                mesh.visible = false;
+                mesh.castShadow = true;
+                electronGroup.add(mesh);
+                electrons.push({
+                    mesh: mesh,
+                    pos: new THREE.Vector3(0, 0, 0),
+                    target: new THREE.Vector3(0, 0, 0),
+                    speed: 0.012 + Math.random() * 0.015,
+                    active: false
+                });
+            }
+
+            // ---- State ----
+            let cellState = 'erased'; // 'erased' or 'programmed'
+            let isAnimating = false;
+            let animationQueue = [];
+            let currentOp = 'idle'; // for bias display
+
+            // ---- Helper: update UI ----
+            function updateUI() {
+                if (cellState === 'erased') {
+                    stateDisplay.textContent = 'ERASED (1)';
+                    stateDisplay.className = 'value erased';
+                    fgChargeDisplay.textContent = 'empty';
+                    floatingGate.material.color.setHex(0x886644);
+                    floatingGate.material.emissive.setHex(0x221100);
+                } else {
+                    stateDisplay.textContent = 'PROGRAMMED (0)';
+                    stateDisplay.className = 'value programmed';
+                    fgChargeDisplay.textContent = 'charged ⚡';
+                    floatingGate.material.color.setHex(0xff8800);
+                    floatingGate.material.emissive.setHex(0x884400);
+                }
+                // Update bias display based on current operation or idle
+                if (currentOp === 'read') {
+                    biasDisplay.innerHTML = 'Bias: V<sub>CG</sub>=V<sub>read</sub>, V<sub>DS</sub>=small, V<sub>sub</sub>=0V';
+                } else if (currentOp === 'write') {
+                    biasDisplay.innerHTML = 'Bias: V<sub>CG</sub>=18V, V<sub>D/S</sub>=0V, V<sub>sub</sub>=0V  (FN tunneling)';
+                } else if (currentOp === 'erase') {
+                    biasDisplay.innerHTML = 'Bias: V<sub>CG</sub>=0V, V<sub>D/S</sub>=float, V<sub>sub</sub>=18V  (FN tunneling)';
+                } else {
+                    biasDisplay.innerHTML = 'Bias: V<sub>CG</sub>=0V, V<sub>sub</sub>=0V  (standby)';
+                }
+            }
+
+            // ---- Electron animation: move electrons along a path ----
+            function animateElectrons(pathPoints, callback, operation) {
+                if (isAnimating) {
+                    animationQueue.push({ path: pathPoints, callback: callback, operation: operation });
+                    return;
+                }
+                isAnimating = true;
+                if (operation) currentOp = operation;
+                updateUI();
+
+                // Reset all electrons
+                electrons.forEach(e => { e.active = false; e.mesh.visible = false; });
+
+                // Distribute electrons along the path
+                const numActive = Math.min(NUM_ELECTRONS, pathPoints.length * 3);
+                const usedIndices = new Set();
+                for (let i = 0; i < numActive; i++) {
+                    let idx;
+                    do {
+                        idx = Math.floor(Math.random() * pathPoints.length);
+                    } while (usedIndices.has(idx) && usedIndices.size < pathPoints.length);
+                    usedIndices.add(idx);
+                    const e = electrons[i];
+                    e.active = true;
+                    e.mesh.visible = true;
+                    e.pos.copy(pathPoints[idx]);
+                    e.mesh.position.copy(e.pos);
+                    const targetIdx = Math.min(idx + 1 + Math.floor(Math.random() * 4), pathPoints.length - 1);
+                    e.target.copy(pathPoints[targetIdx]);
+                    e.speed = 0.008 + Math.random() * 0.014;
+                }
+                for (let i = numActive; i < electrons.length; i++) {
+                    electrons[i].active = false;
+                    electrons[i].mesh.visible = false;
+                }
+
+                let frameCount = 0;
+                const maxFrames = 350;
+
+                function step() {
+                    let anyMoving = false;
+                    for (const e of electrons) {
+                        if (!e.active) continue;
+                        const dir = new THREE.Vector3().copy(e.target).sub(e.pos);
+                        const dist = dir.length();
+                        if (dist < 0.06) {
+                            const nextIdx = Math.floor(Math.random() * pathPoints.length);
+                            e.target.copy(pathPoints[nextIdx]);
+                            e.pos.copy(e.mesh.position);
+                            continue;
+                        }
+                        dir.normalize().multiplyScalar(e.speed);
+                        e.pos.add(dir);
+                        e.mesh.position.copy(e.pos);
+                        anyMoving = true;
+                    }
+
+                    frameCount++;
+                    if (anyMoving && frameCount < maxFrames) {
+                        requestAnimationFrame(step);
+                    } else {
+                        for (const e of electrons) {
+                            e.active = false;
+                            e.mesh.visible = false;
+                        }
+                        isAnimating = false;
+                        currentOp = 'idle';
+                        updateUI();
+                        if (callback) callback();
+                        if (animationQueue.length > 0) {
+                            const next = animationQueue.shift();
+                            animateElectrons(next.path, next.callback, next.operation);
+                        }
+                    }
+                }
+                step();
+            }
+
+            // ---- Define electron paths for each operation (scientifically accurate) ----
+            // Write: electrons from channel → tunnel oxide → floating gate
+            function getWritePath() {
+                const pts = [];
+                // Start in channel (inversion layer)
+                for (let i = 0; i < 15; i++) {
+                    const x = (Math.random() - 0.5) * 3.0;
+                    const z = (Math.random() - 0.5) * 1.5;
+                    const y = -1.2 + Math.random() * 0.1;
+                    pts.push(new THREE.Vector3(x, y, z));
+                }
+                // Tunnel through oxide (upward)
+                for (let i = 0; i < 20; i++) {
+                    const t = i / 19;
+                    const x = (Math.random() - 0.5) * 2.2;
+                    const z = (Math.random() - 0.5) * 1.2;
+                    const y = -1.1 + t * 0.8;
+                    pts.push(new THREE.Vector3(x, y, z));
+                }
+                // Inside floating gate
+                for (let i = 0; i < 15; i++) {
+                    const x = (Math.random() - 0.5) * 1.8;
+                    const z = (Math.random() - 0.5) * 1.0;
+                    const y = -0.4 + Math.random() * 0.3;
+                    pts.push(new THREE.Vector3(x, y, z));
+                }
+                return pts;
+            }
+
+            // Erase: electrons from floating gate → tunnel oxide → substrate
+            function getErasePath() {
+                const pts = [];
+                // Start in floating gate
+                for (let i = 0; i < 15; i++) {
+                    const x = (Math.random() - 0.5) * 1.8;
+                    const z = (Math.random() - 0.5) * 1.0;
+                    const y = -0.4 + Math.random() * 0.3;
+                    pts.push(new THREE.Vector3(x, y, z));
+                }
+                // Tunnel through oxide (downward)
+                for (let i = 0; i < 20; i++) {
+                    const t = i / 19;
+                    const x = (Math.random() - 0.5) * 2.2;
+                    const z = (Math.random() - 0.5) * 1.2;
+                    const y = -0.1 - t * 0.8;
+                    pts.push(new THREE.Vector3(x, y, z));
+                }
+                // Spread into substrate
+                for (let i = 0; i < 15; i++) {
+                    const x = (Math.random() - 0.5) * 3.5;
+                    const z = (Math.random() - 0.5) * 2.0;
+                    const y = -1.8 - Math.random() * 0.8;
+                    pts.push(new THREE.Vector3(x, y, z));
+                }
+                return pts;
+            }
+
+            // Read: if erased, electrons flow from source → drain through channel
+            function getReadPath() {
+                const pts = [];
+                if (cellState === 'erased') {
+                    // Electrons flow from source (left) to drain (right)
+                    for (let i = 0; i < 40; i++) {
+                        const t = i / 39;
+                        const x = -2.2 + t * 4.4;
+                        const y = -1.05 + Math.sin(t * Math.PI * 3) * 0.1;
+                        const z = (Math.random() - 0.5) * 1.3;
+                        pts.push(new THREE.Vector3(x, y, z));
+                    }
+                } else {
+                    // No current: just a few electrons jitter near source
+                    for (let i = 0; i < 12; i++) {
+                        const x = -2.0 + Math.random() * 0.6;
+                        const y = -1.0 + Math.random() * 0.3;
+                        const z = (Math.random() - 0.5) * 1.0;
+                        pts.push(new THREE.Vector3(x, y, z));
+                    }
+                }
+                return pts;
+            }
+
+            // ---- Operation functions ----
+            function doRead() {
+                const path = getReadPath();
+                animateElectrons(path, () => {
+                    const msg = cellState === 'erased' ? '✅ Cell is ERASED → reads as 1' : '🔴 Cell is PROGRAMMED → reads as 0';
+                    console.log(msg);
+                    stateDisplay.textContent = cellState === 'erased' ? 'READ: 1' : 'READ: 0';
+                    setTimeout(() => { updateUI(); }, 800);
+                }, 'read');
+            }
+
+            function doWrite() {
+                if (cellState === 'programmed') {
+                    console.log('Cell already programmed.');
+                    return;
+                }
+                const path = getWritePath();
+                animateElectrons(path, () => {
+                    cellState = 'programmed';
+                    updateUI();
+                }, 'write');
+            }
+
+            function doErase() {
+                if (cellState === 'erased') {
+                    console.log('Cell already erased.');
+                    return;
+                }
+                const path = getErasePath();
+                animateElectrons(path, () => {
+                    cellState = 'erased';
+                    updateUI();
+                }, 'erase');
+            }
+
+            // ---- Connect UI buttons ----
+            document.getElementById('btn-read').addEventListener('click', doRead);
+            document.getElementById('btn-write').addEventListener('click', doWrite);
+            document.getElementById('btn-erase').addEventListener('click', doErase);
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                camera.position.set(12, 8, 16);
+                controls.target.set(0, 0, 0);
+                controls.update();
+            });
+
+            // Keyboard shortcuts
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'r' || e.key === 'R') doRead();
+                if (e.key === 'w' || e.key === 'W') doWrite();
+                if (e.key === 'e' || e.key === 'E') doErase();
+            });
+
+            // ---- Initialize UI ----
+            updateUI();
+
+            // ---- Animation loop ----
+            function animate() {
+                requestAnimationFrame(animate);
+                if (cellState === 'programmed') {
+                    const pulse = 0.6 + Math.sin(Date.now() / 800) * 0.15;
+                    floatingGate.material.emissiveIntensity = pulse;
+                } else {
+                    floatingGate.material.emissiveIntensity = 0.1;
+                }
+                controls.update();
+                renderer.render(scene, camera);
+                labelRenderer.render(scene, camera);
+            }
+            animate();
+
+            // ---- Resize handler ----
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                labelRenderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            console.log('✅ 3D NAND Flash Cell Simulator (Realistic Electron Flow) loaded.');
+            console.log('Controls: [R]ead  [W]rite  [E]rase');
+        })();
+    </script>
+</body>
+</html>

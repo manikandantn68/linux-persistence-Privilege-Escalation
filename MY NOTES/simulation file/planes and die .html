@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D NAND Architecture – Planes & Die</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #080816; font-family: 'Segoe UI', Tahoma, sans-serif; color: #eee; }
+
+        #info {
+            position: absolute; top: 12px; left: 12px;
+            background: rgba(8,8,22,0.92); padding: 10px 16px; border-radius: 10px;
+            border-left: 4px solid #4fc3f7; backdrop-filter: blur(6px);
+            max-width: 280px; pointer-events: none; z-index: 10;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.8);
+        }
+        #info h1 { margin: 0 0 2px; font-size: 17px; font-weight: 300; letter-spacing: 1px; }
+        #info h1 span { color: #4fc3f7; font-weight: 600; }
+        #info .sub { font-size: 10px; opacity: 0.6; }
+        #info .disclaimer { font-size: 8px; opacity: 0.3; margin-top: 4px; padding-top: 4px; border-top: 1px solid #2a2a4a; font-style: italic; }
+
+        #status {
+            position: absolute; bottom: 170px; left: 12px;
+            background: rgba(0,0,0,0.85); padding: 10px 14px; border-radius: 8px;
+            font-family: 'Courier New', monospace; font-size: 11px;
+            border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            pointer-events: none; z-index: 10; min-width: 180px;
+        }
+        #status .label { opacity: 0.5; font-size: 8px; text-transform: uppercase; letter-spacing: 1px; }
+        #status .value { font-size: 14px; font-weight: 600; }
+        #status .value.erased { color: #81c784; }
+        #status .value.programmed { color: #ffb74d; }
+        #status .bias { margin-top: 2px; font-size: 9px; opacity: 0.5; }
+        #status .flow-label { margin-top: 4px; font-size: 10px; color: #4fc3f7; }
+
+        #controls {
+            position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+            background: rgba(16,16,36,0.95); backdrop-filter: blur(12px);
+            padding: 10px 16px; border-radius: 40px;
+            display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+            border: 1px solid #3a4a6a; box-shadow: 0 4px 30px rgba(0,0,0,0.9);
+            z-index: 20; pointer-events: auto;
+            max-width: 98%;
+        }
+        #controls button {
+            padding: 5px 14px; font-size: 11px; font-weight: 600;
+            border: none; border-radius: 30px; cursor: pointer;
+            transition: 0.2s; color: white;
+        }
+        #controls button:hover { transform: scale(1.05); filter: brightness(1.2); }
+        #controls button:active { transform: scale(0.95); }
+        #btn-read { background: #2a7a8a; }
+        #btn-write { background: #d48a2a; }
+        #btn-erase { background: #8a3a3a; }
+        #btn-reset { background: #3a4a6a; }
+        #controls select {
+            padding: 3px 8px; border-radius: 12px; background: #1a2a4a; color: #ddd;
+            border: 1px solid #3a4a6a; font-size: 10px; cursor: pointer;
+        }
+        #controls label { font-size: 10px; display: flex; align-items: center; gap: 4px; color: #aaa; }
+        #controls .badge { color: #555; font-size: 8px; padding: 0 4px; }
+
+        #legend {
+            position: absolute; bottom: 120px; right: 12px;
+            background: rgba(0,0,0,0.85); border-radius: 8px;
+            padding: 8px 12px; border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            z-index: 10; pointer-events: none; font-size: 9px;
+            min-width: 100px;
+        }
+        #legend .row { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+        #legend .swatch { width: 14px; height: 10px; border-radius: 2px; border: 1px solid #444; }
+        #legend .swatch.erased { background: #81c784; }
+        #legend .swatch.programmed { background: #ffb74d; }
+        #legend .swatch.plane { background: #4a6a8a; }
+        #legend .swatch.block { background: #6a8aaa; }
+
+        @media (max-width:700px) {
+            #controls { flex-direction: column; gap: 4px; width: 96%; border-radius: 16px; padding: 8px; bottom: 8px; }
+            #info { max-width: 160px; padding: 6px 10px; font-size: 9px; top: 6px; left: 6px; }
+            #status { bottom: 190px; left: 6px; font-size: 10px; padding: 6px 8px; min-width: 120px; }
+            #legend { bottom: 140px; right: 6px; padding: 4px 8px; font-size: 7px; }
+            #legend .swatch { width: 10px; height: 8px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info">
+        <h1>⚡ <span>NAND</span> Architecture</h1>
+        <div class="sub">Die · Planes · Blocks · Pages</div>
+        <div class="disclaimer">Simplified 3D model – realistic hierarchy & electron flow</div>
+    </div>
+
+    <div id="status">
+        <div class="label">Selected</div>
+        <div style="font-size:13px; font-weight:600;" id="selectionDisplay">Plane 0 · Block (0,0)</div>
+        <div class="label" style="margin-top:4px;">Page State</div>
+        <div class="value erased" id="stateDisplay">ERASED</div>
+        <div class="bias" id="biasDisplay">⚡ Standby</div>
+        <div class="flow-label" id="flowDisplay">⏸ Idle</div>
+    </div>
+
+    <div id="legend">
+        <div class="row"><span class="swatch erased"></span> Erased (1)</div>
+        <div class="row"><span class="swatch programmed"></span> Programmed (0)</div>
+        <div class="row"><span class="swatch plane"></span> Plane boundary</div>
+        <div class="row"><span class="swatch block"></span> Block</div>
+    </div>
+
+    <div id="controls">
+        <label>Page:
+            <select id="pageSelect">
+                <option value="0">0</option><option value="1">1</option>
+                <option value="2">2</option><option value="3">3</option>
+            </select>
+        </label>
+        <button id="btn-read">🔍 Read Page</button>
+        <button id="btn-write">✏️ Program Page</button>
+        <button id="btn-erase">🗑️ Erase Block</button>
+        <button id="btn-reset">⟲ Reset View</button>
+        <span class="badge">click a block to select</span>
+    </div>
+
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/renderers/CSS2DRenderer.js"></script>
+
+    <script>
+    (function() {
+        // ----- DOM refs -----
+        const stateDisplay = document.getElementById('stateDisplay');
+        const biasDisplay = document.getElementById('biasDisplay');
+        const flowDisplay = document.getElementById('flowDisplay');
+        const selectionDisplay = document.getElementById('selectionDisplay');
+        const pageSelect = document.getElementById('pageSelect');
+
+        // ----- Configuration (scientifically accurate) -----
+        // A die contains 2 planes; each plane has 2x2 = 4 blocks; each block has 4 pages.
+        const NUM_PLANES = 2;
+        const BLOCKS_PER_PLANE_X = 2;
+        const BLOCKS_PER_PLANE_Y = 2;
+        const PAGES_PER_BLOCK = 4;
+
+        // Data structure: planeData[plane][blockRow][blockCol][page] = 0 (erased) or 1 (programmed)
+        let planeData = [];
+        for (let p = 0; p < NUM_PLANES; p++) {
+            planeData[p] = [];
+            for (let r = 0; r < BLOCKS_PER_PLANE_Y; r++) {
+                planeData[p][r] = [];
+                for (let c = 0; c < BLOCKS_PER_PLANE_X; c++) {
+                    planeData[p][r][c] = Array(PAGES_PER_BLOCK).fill(0);
+                }
+            }
+        }
+
+        // Selected block
+        let selectedPlane = 0;
+        let selectedBlockRow = 0;
+        let selectedBlockCol = 0;
+        let selectedPage = 0;
+        let isAnimating = false;
+        let animationQueue = [];
+
+        // Geometry parameters
+        const DIE_WIDTH = 8;
+        const DIE_DEPTH = 6;
+        const DIE_HEIGHT = 0.4;
+        const PLANE_WIDTH = DIE_WIDTH / NUM_PLANES;
+        const BLOCK_SIZE_X = PLANE_WIDTH * 0.4;
+        const BLOCK_SIZE_Z = DIE_DEPTH * 0.4;
+        const BLOCK_SIZE_Y = 1.2; // total height of block (pages stacked)
+        const PAGE_HEIGHT = BLOCK_SIZE_Y / PAGES_PER_BLOCK;
+        const GAP = 0.2;
+
+        // Offsets
+        const DIE_OFFSET_X = -DIE_WIDTH/2;
+        const DIE_OFFSET_Z = -DIE_DEPTH/2;
+
+        // ----- Three.js Scene -----
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x080816);
+
+        const camera = new THREE.PerspectiveCamera(35, window.innerWidth/window.innerHeight, 0.1, 40);
+        camera.position.set(7, 6, 10);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        document.body.appendChild(renderer.domElement);
+
+        const labelRenderer = new THREE.CSS2DRenderer();
+        labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        labelRenderer.domElement.style.position = 'absolute';
+        labelRenderer.domElement.style.top = '0px';
+        labelRenderer.domElement.style.left = '0px';
+        labelRenderer.domElement.style.pointerEvents = 'none';
+        document.body.appendChild(labelRenderer.domElement);
+
+        const orbitControls = new THREE.OrbitControls(camera, renderer.domElement);
+        orbitControls.enableDamping = true;
+        orbitControls.dampingFactor = 0.08;
+        orbitControls.target.set(0, 0, 0);
+        orbitControls.minDistance = 4;
+        orbitControls.maxDistance = 20;
+
+        // ----- Lighting -----
+        const ambient = new THREE.AmbientLight(0x334466, 0.5);
+        scene.add(ambient);
+        const main = new THREE.DirectionalLight(0xffeedd, 1.6);
+        main.position.set(5, 10, 7);
+        main.castShadow = true;
+        scene.add(main);
+        const fill = new THREE.DirectionalLight(0x4488ff, 0.4);
+        fill.position.set(-6, 4, -5);
+        scene.add(fill);
+        const rim = new THREE.DirectionalLight(0x88aaff, 0.3);
+        rim.position.set(-3, -5, 8);
+        scene.add(rim);
+        const grid = new THREE.GridHelper(12, 12, 0x446688, 0x224466);
+        grid.position.y = -1.5;
+        scene.add(grid);
+
+        // ----- Materials -----
+        const matDie = new THREE.MeshStandardMaterial({
+            color: 0x2a3a5a,
+            transparent: true,
+            opacity: 0.08,
+            wireframe: false,
+            roughness: 0.3,
+            metalness: 0.1
+        });
+        const matDieEdge = new THREE.LineBasicMaterial({ color: 0x4a6a8a });
+        const matPlane = new THREE.MeshStandardMaterial({
+            color: 0x3a5a7a,
+            transparent: true,
+            opacity: 0.15,
+            roughness: 0.4,
+            metalness: 0.1
+        });
+        const matBlockBase = new THREE.MeshStandardMaterial({
+            color: 0x4a6a8a,
+            roughness: 0.5,
+            metalness: 0.2,
+            transparent: true,
+            opacity: 0.3
+        });
+        const matPageErased = new THREE.MeshStandardMaterial({
+            color: 0x81c784,
+            roughness: 0.3,
+            metalness: 0.2,
+            emissive: 0x1a3a1a,
+            emissiveIntensity: 0.15
+        });
+        const matPageProgrammed = new THREE.MeshStandardMaterial({
+            color: 0xffb74d,
+            roughness: 0.3,
+            metalness: 0.3,
+            emissive: 0x4a2a00,
+            emissiveIntensity: 0.25
+        });
+        const matHighlight = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            emissive: 0x4fc3f7,
+            emissiveIntensity: 0.4,
+            transparent: true,
+            opacity: 0.2,
+            side: THREE.DoubleSide
+        });
+
+        // ----- Build the Die -----
+        const dieGroup = new THREE.Group();
+        scene.add(dieGroup);
+
+        // Die body (transparent)
+        const dieBody = new THREE.Mesh(
+            new THREE.BoxGeometry(DIE_WIDTH, DIE_HEIGHT, DIE_DEPTH),
+            matDie
+        );
+        dieBody.position.set(0, 0, 0);
+        dieBody.castShadow = true;
+        dieGroup.add(dieBody);
+
+        // Die edges
+        const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(DIE_WIDTH, DIE_HEIGHT, DIE_DEPTH));
+        const edgeLine = new THREE.LineSegments(edgeGeo, matDieEdge);
+        edgeLine.position.set(0, 0, 0);
+        dieGroup.add(edgeLine);
+
+        // Die label
+        const dieDiv = document.createElement('div');
+        dieDiv.textContent = 'DIE (Chip)';
+        dieDiv.style.cssText = 'color:#4a8aaa;font-size:12px;font-weight:600;text-shadow:0 0 20px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:2px 12px;border-radius:12px;border:1px solid #4a8aaa';
+        const dieLabel = new THREE.CSS2DObject(dieDiv);
+        dieLabel.position.set(0, DIE_HEIGHT/2 + 0.3, DIE_DEPTH/2 + 0.2);
+        dieGroup.add(dieLabel);
+
+        // ----- Create Planes and Blocks -----
+        const blockGroups = []; // store for selection
+
+        for (let p = 0; p < NUM_PLANES; p++) {
+            const planeX = DIE_OFFSET_X + p * PLANE_WIDTH + PLANE_WIDTH/2;
+            // Plane separator line (optional)
+            if (p > 0) {
+                const sep = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.04, DIE_HEIGHT, DIE_DEPTH * 0.9),
+                    new THREE.MeshBasicMaterial({ color: 0x4a6a8a, transparent: true, opacity: 0.3 })
+                );
+                sep.position.set(planeX - PLANE_WIDTH/2, 0, 0);
+                dieGroup.add(sep);
+            }
+
+            // Plane label
+            const planeDiv = document.createElement('div');
+            planeDiv.textContent = 'Plane ' + p;
+            planeDiv.style.cssText = 'color:#6a8aaa;font-size:10px;font-weight:600;text-shadow:0 0 10px rgba(0,0,0,0.9);background:rgba(0,0,0,0.4);padding:1px 8px;border-radius:8px;border:1px solid #4a6a8a';
+            const planeLabel = new THREE.CSS2DObject(planeDiv);
+            planeLabel.position.set(planeX, DIE_HEIGHT/2 + 0.6, -DIE_DEPTH/2 - 0.3);
+            dieGroup.add(planeLabel);
+
+            // Blocks in this plane (grid)
+            const startX = planeX - (BLOCKS_PER_PLANE_X-1) * (BLOCK_SIZE_X + GAP) / 2;
+            const startZ = DIE_OFFSET_Z + (DIE_DEPTH - (BLOCKS_PER_PLANE_Y) * (BLOCK_SIZE_Z + GAP)) / 2;
+
+            for (let r = 0; r < BLOCKS_PER_PLANE_Y; r++) {
+                for (let c = 0; c < BLOCKS_PER_PLANE_X; c++) {
+                    const x = startX + c * (BLOCK_SIZE_X + GAP);
+                    const z = startZ + r * (BLOCK_SIZE_Z + GAP);
+                    const yBase = -BLOCK_SIZE_Y/2;
+
+                    // Block group
+                    const blockGroup = new THREE.Group();
+                    blockGroup.position.set(x, yBase, z);
+                    dieGroup.add(blockGroup);
+
+                    // Block base (transparent)
+                    const base = new THREE.Mesh(
+                        new THREE.BoxGeometry(BLOCK_SIZE_X, BLOCK_SIZE_Y, BLOCK_SIZE_Z),
+                        matBlockBase
+                    );
+                    base.position.set(0, BLOCK_SIZE_Y/2, 0);
+                    blockGroup.add(base);
+
+                    // Pages (stacked)
+                    const pageMeshes = [];
+                    for (let page = 0; page < PAGES_PER_BLOCK; page++) {
+                        const yPos = page * PAGE_HEIGHT + PAGE_HEIGHT/2;
+                        const state = planeData[p][r][c][page];
+                        const mat = state === 0 ? matPageErased.clone() : matPageProgrammed.clone();
+                        const mesh = new THREE.Mesh(
+                            new THREE.BoxGeometry(BLOCK_SIZE_X * 0.85, PAGE_HEIGHT * 0.85, BLOCK_SIZE_Z * 0.85),
+                            mat
+                        );
+                        mesh.position.set(0, yPos, 0);
+                        mesh.userData.pageIndex = page;
+                        mesh.userData.state = state;
+                        blockGroup.add(mesh);
+                        pageMeshes.push(mesh);
+                    }
+
+                    // Store block data
+                    const blockObj = {
+                        group: blockGroup,
+                        plane: p,
+                        row: r,
+                        col: c,
+                        pageMeshes: pageMeshes,
+                        // highlight ring (for selection)
+                        highlight: null
+                    };
+
+                    // Highlight ring (invisible)
+                    const ring = new THREE.Mesh(
+                        new THREE.RingGeometry(BLOCK_SIZE_X * 0.6, BLOCK_SIZE_X * 0.75, 24),
+                        new THREE.MeshBasicMaterial({
+                            color: 0x4fc3f7,
+                            transparent: true,
+                            opacity: 0,
+                            side: THREE.DoubleSide
+                        })
+                    );
+                    ring.rotation.x = -Math.PI / 2;
+                    ring.position.set(0, BLOCK_SIZE_Y + 0.05, 0);
+                    blockGroup.add(ring);
+                    blockObj.highlight = ring;
+
+                    blockGroups.push(blockObj);
+                }
+            }
+        }
+
+        // ----- Function to update page colors for a block -----
+        function updateBlockPages(plane, row, col) {
+            const block = blockGroups.find(b => b.plane === plane && b.row === row && b.col === col);
+            if (!block) return;
+            for (let p = 0; p < PAGES_PER_BLOCK; p++) {
+                const mesh = block.pageMeshes[p];
+                const state = planeData[plane][row][col][p];
+                const color = state === 0 ? 0x81c784 : 0xffb74d;
+                const emissive = state === 0 ? 0x1a3a1a : 0x4a2a00;
+                mesh.material.color.setHex(color);
+                mesh.material.emissive.setHex(emissive);
+                mesh.material.emissiveIntensity = state === 0 ? 0.15 : 0.25;
+                mesh.userData.state = state;
+            }
+        }
+
+        function updateAllBlocks() {
+            for (let p = 0; p < NUM_PLANES; p++) {
+                for (let r = 0; r < BLOCKS_PER_PLANE_Y; r++) {
+                    for (let c = 0; c < BLOCKS_PER_PLANE_X; c++) {
+                        updateBlockPages(p, r, c);
+                    }
+                }
+            }
+        }
+
+        // ----- Helper to update selection highlight -----
+        function updateSelection() {
+            // Clear all highlights
+            for (const b of blockGroups) {
+                b.highlight.material.opacity = 0;
+            }
+            // Highlight selected
+            const sel = blockGroups.find(b => b.plane === selectedPlane && b.row === selectedBlockRow && b.col === selectedBlockCol);
+            if (sel) {
+                sel.highlight.material.opacity = 0.5;
+            }
+            // Update UI
+            selectionDisplay.textContent = `Plane ${selectedPlane} · Block (${selectedBlockRow},${selectedBlockCol})`;
+            const state = planeData[selectedPlane][selectedBlockRow][selectedBlockCol][selectedPage];
+            stateDisplay.textContent = state === 0 ? 'ERASED' : 'PROGRAMMED';
+            stateDisplay.className = 'value ' + (state === 0 ? 'erased' : 'programmed');
+            pageSelect.value = selectedPage;
+        }
+
+        // ----- Electron system (for flow visualization) -----
+        const electronGroup = new THREE.Group();
+        dieGroup.add(electronGroup);
+        const eMat = new THREE.MeshStandardMaterial({
+            color: 0x44ddff,
+            emissive: 0x0088ff,
+            emissiveIntensity: 0.8,
+            roughness: 0.1,
+            metalness: 0.3
+        });
+        const eGeo = new THREE.SphereGeometry(0.04, 6, 6);
+        const NUM_E = 120;
+        const electrons = [];
+        for (let i = 0; i < NUM_E; i++) {
+            const m = new THREE.Mesh(eGeo, eMat);
+            m.visible = false;
+            electronGroup.add(m);
+            electrons.push({
+                mesh: m,
+                pos: new THREE.Vector3(0, 0, 0),
+                target: new THREE.Vector3(0, 0, 0),
+                speed: 0.02 + Math.random() * 0.025,
+                active: false
+            });
+        }
+
+        // ----- Animation engine -----
+        function animateElectrons(pathPoints, callback, flowText) {
+            if (isAnimating) {
+                animationQueue.push({ path: pathPoints, callback: callback, flowText: flowText });
+                return;
+            }
+            isAnimating = true;
+            if (flowText) flowDisplay.textContent = flowText;
+
+            electrons.forEach(e => { e.active = false; e.mesh.visible = false; });
+
+            const numActive = Math.min(NUM_E, pathPoints.length * 2);
+            const used = new Set();
+            for (let i = 0; i < numActive; i++) {
+                let idx;
+                do { idx = Math.floor(Math.random() * pathPoints.length); }
+                while (used.has(idx) && used.size < pathPoints.length);
+                used.add(idx);
+                const e = electrons[i];
+                e.active = true;
+                e.mesh.visible = true;
+                e.pos.copy(pathPoints[idx]);
+                e.mesh.position.copy(e.pos);
+                const tIdx = Math.min(idx + 1 + Math.floor(Math.random() * 4), pathPoints.length - 1);
+                e.target.copy(pathPoints[tIdx]);
+                e.speed = 0.015 + Math.random() * 0.025;
+            }
+            for (let i = numActive; i < electrons.length; i++) {
+                electrons[i].active = false;
+                electrons[i].mesh.visible = false;
+            }
+
+            let frame = 0, maxF = 350;
+            function step() {
+                let moving = false;
+                for (const e of electrons) {
+                    if (!e.active) continue;
+                    const d = new THREE.Vector3().copy(e.target).sub(e.pos);
+                    const dist = d.length();
+                    if (dist < 0.04) {
+                        const nxt = Math.floor(Math.random() * pathPoints.length);
+                        e.target.copy(pathPoints[nxt]);
+                        e.pos.copy(e.mesh.position);
+                        continue;
+                    }
+                    d.normalize().multiplyScalar(e.speed);
+                    e.pos.add(d);
+                    e.mesh.position.copy(e.pos);
+                    moving = true;
+                }
+                frame++;
+                if (moving && frame < maxF) {
+                    requestAnimationFrame(step);
+                } else {
+                    electrons.forEach(e => { e.active = false; e.mesh.visible = false; });
+                    isAnimating = false;
+                    if (flowText) flowDisplay.textContent = '⏸ Idle';
+                    if (callback) callback();
+                    if (animationQueue.length > 0) {
+                        const n = animationQueue.shift();
+                        animateElectrons(n.path, n.callback, n.flowText);
+                    }
+                }
+            }
+            step();
+        }
+
+        // ----- Path generators for operations (at block/page level) -----
+        function getBlockCenter(plane, row, col) {
+            const block = blockGroups.find(b => b.plane === plane && b.row === row && b.col === col);
+            if (!block) return new THREE.Vector3(0, 0, 0);
+            const pos = new THREE.Vector3();
+            block.group.getWorldPosition(pos);
+            return pos;
+        }
+
+        function generateProgramPagePath(plane, row, col, page) {
+            const pts = [];
+            const center = getBlockCenter(plane, row, col);
+            const yBase = center.y - BLOCK_SIZE_Y/2;
+            const yPage = yBase + page * PAGE_HEIGHT + PAGE_HEIGHT/2;
+            const x = center.x;
+            const z = center.z;
+
+            // Electrons come from below (channel) and move up into floating gate
+            for (let i = 0; i < 30; i++) {
+                const t = i / 29;
+                const yPos = yPage - 0.3 + t * 0.35;
+                const xOff = (Math.random() - 0.5) * BLOCK_SIZE_X * 0.4;
+                const zOff = (Math.random() - 0.5) * BLOCK_SIZE_Z * 0.4;
+                pts.push(new THREE.Vector3(x + xOff, yPos, z + zOff));
+            }
+            // Accumulate in floating gate
+            for (let i = 0; i < 20; i++) {
+                const xOff = (Math.random() - 0.5) * BLOCK_SIZE_X * 0.3;
+                const zOff = (Math.random() - 0.5) * BLOCK_SIZE_Z * 0.3;
+                const yOff = (Math.random() - 0.5) * PAGE_HEIGHT * 0.3;
+                pts.push(new THREE.Vector3(x + xOff, yPage + yOff, z + zOff));
+            }
+            return pts;
+        }
+
+        function generateEraseBlockPath(plane, row, col) {
+            const pts = [];
+            const center = getBlockCenter(plane, row, col);
+            const yBase = center.y - BLOCK_SIZE_Y/2;
+            const x = center.x;
+            const z = center.z;
+
+            // Electrons leave all pages (downward)
+            for (let p = 0; p < PAGES_PER_BLOCK; p++) {
+                const yPage = yBase + p * PAGE_HEIGHT + PAGE_HEIGHT/2;
+                // Only if programmed (state 1) we show electrons leaving
+                if (planeData[plane][row][col][p] === 1) {
+                    for (let i = 0; i < 20; i++) {
+                        const t = i / 19;
+                        const yPos = yPage + 0.06 - t * 0.4;
+                        const xOff = (Math.random() - 0.5) * BLOCK_SIZE_X * 0.3;
+                        const zOff = (Math.random() - 0.5) * BLOCK_SIZE_Z * 0.3;
+                        pts.push(new THREE.Vector3(x + xOff, yPos, z + zOff));
+                    }
+                }
+            }
+            return pts;
+        }
+
+        function generateReadPagePath(plane, row, col, page) {
+            const pts = [];
+            const center = getBlockCenter(plane, row, col);
+            const yBase = center.y - BLOCK_SIZE_Y/2;
+            const yPage = yBase + page * PAGE_HEIGHT + PAGE_HEIGHT/2;
+            const x = center.x;
+            const z = center.z;
+
+            const state = planeData[plane][row][col][page];
+            if (state === 0) {
+                // Erased: current flows vertically through the string (top to bottom)
+                for (let i = 0; i < 40; i++) {
+                    const t = i / 39;
+                    const yPos = yBase + BLOCK_SIZE_Y + 0.1 - t * (BLOCK_SIZE_Y + 0.4);
+                    const xOff = (Math.random() - 0.5) * BLOCK_SIZE_X * 0.2;
+                    const zOff = (Math.random() - 0.5) * BLOCK_SIZE_Z * 0.2;
+                    pts.push(new THREE.Vector3(x + xOff, yPos, z + zOff));
+                }
+            } else {
+                // Programmed: no current, just jitter
+                for (let i = 0; i < 15; i++) {
+                    const xOff = (Math.random() - 0.5) * BLOCK_SIZE_X * 0.3;
+                    const yOff = (Math.random() - 0.5) * PAGE_HEIGHT * 0.3;
+                    const zOff = (Math.random() - 0.5) * BLOCK_SIZE_Z * 0.3;
+                    pts.push(new THREE.Vector3(x + xOff, yPage + yOff, z + zOff));
+                }
+            }
+            return pts;
+        }
+
+        // ----- Operations -----
+        function doProgramPage() {
+            const p = selectedPlane, r = selectedBlockRow, c = selectedBlockCol, page = selectedPage;
+            if (planeData[p][r][c][page] === 1) {
+                console.log('Page already programmed.');
+                return;
+            }
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateProgramPagePath(p, r, c, page),
+                    callback: () => {
+                        planeData[p][r][c][page] = 1;
+                        updateBlockPages(p, r, c);
+                        updateSelection();
+                    },
+                    flowText: '⬆ Programming Page ' + page + '...'
+                });
+                return;
+            }
+            const path = generateProgramPagePath(p, r, c, page);
+            biasDisplay.textContent = '⚡ V_CG=18V, FN Tunneling (Page ' + page + ')';
+            animateElectrons(path, () => {
+                planeData[p][r][c][page] = 1;
+                updateBlockPages(p, r, c);
+                updateSelection();
+                biasDisplay.textContent = '⚡ Standby';
+            }, '⬆ Programming Page ' + page + '...');
+        }
+
+        function doReadPage() {
+            const p = selectedPlane, r = selectedBlockRow, c = selectedBlockCol, page = selectedPage;
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateReadPagePath(p, r, c, page),
+                    callback: null,
+                    flowText: '🔍 Reading Page ' + page + '...'
+                });
+                return;
+            }
+            const path = generateReadPagePath(p, r, c, page);
+            const state = planeData[p][r][c][page];
+            biasDisplay.textContent = '⚡ V_CG=V_read, V_DS=small';
+            const flowText = state === 0 ? '➡ Current flows (erased → 1)' : '⛔ No current (programmed → 0)';
+            stateDisplay.textContent = 'READ: ' + (state === 0 ? '1' : '0');
+            animateElectrons(path, () => {
+                updateSelection();
+                biasDisplay.textContent = '⚡ Standby';
+            }, flowText);
+        }
+
+        function doEraseBlock() {
+            const p = selectedPlane, r = selectedBlockRow, c = selectedBlockCol;
+            // Check if any page is programmed
+            let hasProgrammed = false;
+            for (let page = 0; page < PAGES_PER_BLOCK; page++) {
+                if (planeData[p][r][c][page] === 1) { hasProgrammed = true; break; }
+            }
+            if (!hasProgrammed) {
+                console.log('Block already erased.');
+                return;
+            }
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateEraseBlockPath(p, r, c),
+                    callback: () => {
+                        for (let page = 0; page < PAGES_PER_BLOCK; page++) {
+                            planeData[p][r][c][page] = 0;
+                        }
+                        updateBlockPages(p, r, c);
+                        updateSelection();
+                    },
+                    flowText: '⬇ Erasing Block...'
+                });
+                return;
+            }
+            const path = generateEraseBlockPath(p, r, c);
+            biasDisplay.textContent = '⚡ V_sub=18V, FN Tunneling (BLOCK ERASE)';
+            animateElectrons(path, () => {
+                for (let page = 0; page < PAGES_PER_BLOCK; page++) {
+                    planeData[p][r][c][page] = 0;
+                }
+                updateBlockPages(p, r, c);
+                updateSelection();
+                biasDisplay.textContent = '⚡ Standby';
+            }, '⬇ Erasing Block...');
+        }
+
+        function resetView() {
+            camera.position.set(7, 6, 10);
+            orbitControls.target.set(0, 0, 0);
+            orbitControls.update();
+        }
+
+        // ----- Raycaster for block selection -----
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        function onBlockClick(event) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            // Collect all page meshes
+            const meshes = [];
+            for (const b of blockGroups) {
+                for (const m of b.pageMeshes) {
+                    meshes.push(m);
+                }
+            }
+
+            const intersects = raycaster.intersectObjects(meshes);
+            if (intersects.length > 0) {
+                const hit = intersects[0].object;
+                // Find which block this belongs to
+                let parent = hit.parent;
+                while (parent && !parent.userData.isBlock) {
+                    parent = parent.parent;
+                }
+                if (parent) {
+                    for (const b of blockGroups) {
+                        if (b.group === parent) {
+                            selectedPlane = b.plane;
+                            selectedBlockRow = b.row;
+                            selectedBlockCol = b.col;
+                            updateSelection();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ----- UI Events -----
+        document.getElementById('btn-write').addEventListener('click', doProgramPage);
+        document.getElementById('btn-read').addEventListener('click', doReadPage);
+        document.getElementById('btn-erase').addEventListener('click', doEraseBlock);
+        document.getElementById('btn-reset').addEventListener('click', resetView);
+
+        pageSelect.addEventListener('change', (e) => {
+            selectedPage = parseInt(e.target.value);
+            updateSelection();
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') doReadPage();
+            if (e.key === 'w' || e.key === 'W') doProgramPage();
+            if (e.key === 'e' || e.key === 'E') doEraseBlock();
+        });
+
+        renderer.domElement.addEventListener('click', onBlockClick);
+
+        // ----- Init -----
+        // Mark block groups
+        for (const b of blockGroups) {
+            b.group.userData.isBlock = true;
+        }
+
+        // Set some initial programmed pages for demo
+        // Plane 0, Block (0,0): page 1 and 2 programmed
+        planeData[0][0][0][1] = 1;
+        planeData[0][0][0][2] = 1;
+        // Plane 1, Block (1,1): page 0 and 3 programmed
+        planeData[1][1][1][0] = 1;
+        planeData[1][1][1][3] = 1;
+
+        updateAllBlocks();
+        selectedPlane = 0;
+        selectedBlockRow = 0;
+        selectedBlockCol = 0;
+        selectedPage = 0;
+        updateSelection();
+
+        biasDisplay.textContent = '⚡ Standby';
+        flowDisplay.textContent = '⏸ Idle';
+
+        // ----- Resize -----
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ----- Animation loop -----
+        function animate() {
+            requestAnimationFrame(animate);
+            orbitControls.update();
+            renderer.render(scene, camera);
+            labelRenderer.render(scene, camera);
+        }
+        animate();
+
+        console.log('✅ NAND Architecture (Planes & Die) loaded.');
+        console.log('[R]ead Page  [W]rite (Program) Page  [E]rase Block');
+        console.log('Click any block to select it.');
+
+    })();
+    </script>
+</body>
+</html>

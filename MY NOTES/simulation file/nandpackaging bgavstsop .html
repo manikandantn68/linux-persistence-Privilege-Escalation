@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D NAND Packaging – BGA vs TSOP</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #080816; font-family: 'Segoe UI', Tahoma, sans-serif; color: #eee; }
+
+        #info {
+            position: absolute; top: 12px; left: 12px;
+            background: rgba(8,8,22,0.92); padding: 10px 16px; border-radius: 10px;
+            border-left: 4px solid #4fc3f7; backdrop-filter: blur(6px);
+            max-width: 290px; pointer-events: none; z-index: 10;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.8);
+        }
+        #info h1 { margin: 0 0 2px; font-size: 17px; font-weight: 300; letter-spacing: 1px; }
+        #info h1 span { color: #4fc3f7; font-weight: 600; }
+        #info .sub { font-size: 10px; opacity: 0.6; }
+        #info .disclaimer { font-size: 8px; opacity: 0.3; margin-top: 4px; padding-top: 4px; border-top: 1px solid #2a2a4a; font-style: italic; }
+
+        #status {
+            position: absolute; bottom: 170px; left: 12px;
+            background: rgba(0,0,0,0.85); padding: 10px 14px; border-radius: 8px;
+            font-family: 'Courier New', monospace; font-size: 11px;
+            border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            pointer-events: none; z-index: 10; min-width: 180px;
+        }
+        #status .label { opacity: 0.5; font-size: 8px; text-transform: uppercase; letter-spacing: 1px; }
+        #status .value { font-size: 14px; font-weight: 600; }
+        #status .value.active { color: #4fc3f7; }
+        #status .bias { margin-top: 2px; font-size: 9px; opacity: 0.5; }
+        #status .flow-label { margin-top: 4px; font-size: 10px; color: #4fc3f7; }
+
+        #controls {
+            position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+            background: rgba(16,16,36,0.95); backdrop-filter: blur(12px);
+            padding: 10px 16px; border-radius: 40px;
+            display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+            border: 1px solid #3a4a6a; box-shadow: 0 4px 30px rgba(0,0,0,0.9);
+            z-index: 20; pointer-events: auto;
+            max-width: 98%;
+        }
+        #controls button {
+            padding: 5px 14px; font-size: 11px; font-weight: 600;
+            border: none; border-radius: 30px; cursor: pointer;
+            transition: 0.2s; color: white;
+        }
+        #controls button:hover { transform: scale(1.05); filter: brightness(1.2); }
+        #controls button:active { transform: scale(0.95); }
+        #btn-read { background: #2a7a8a; }
+        #btn-write { background: #d48a2a; }
+        #btn-erase { background: #8a3a3a; }
+        #btn-reset { background: #3a4a6a; }
+        #controls select {
+            padding: 3px 8px; border-radius: 12px; background: #1a2a4a; color: #ddd;
+            border: 1px solid #3a4a6a; font-size: 10px; cursor: pointer;
+        }
+        #controls label { font-size: 10px; display: flex; align-items: center; gap: 4px; color: #aaa; }
+        #controls .badge { color: #555; font-size: 8px; padding: 0 4px; }
+
+        #legend {
+            position: absolute; bottom: 120px; right: 12px;
+            background: rgba(0,0,0,0.85); border-radius: 8px;
+            padding: 8px 12px; border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            z-index: 10; pointer-events: none; font-size: 9px;
+            min-width: 100px;
+        }
+        #legend .row { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+        #legend .swatch { width: 14px; height: 10px; border-radius: 2px; border: 1px solid #444; }
+        #legend .swatch.bga { background: #4fc3f7; }
+        #legend .swatch.tsop { background: #ffd54f; }
+        #legend .swatch.die { background: #81c784; }
+        #legend .swatch.wire { background: #ffb74d; }
+
+        #package-info {
+            position: absolute; top: 80px; right: 12px;
+            background: rgba(0,0,0,0.85); border-radius: 8px;
+            padding: 8px 12px; border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            z-index: 10; pointer-events: none; font-size: 10px;
+            min-width: 130px;
+        }
+        #package-info .label { opacity: 0.5; font-size: 8px; text-transform: uppercase; }
+        #package-info .val { font-weight: 600; }
+        #package-info .val.bga { color: #4fc3f7; }
+        #package-info .val.tsop { color: #ffd54f; }
+
+        @media (max-width:700px) {
+            #controls { flex-direction: column; gap: 4px; width: 96%; border-radius: 16px; padding: 8px; bottom: 8px; }
+            #info { max-width: 160px; padding: 6px 10px; font-size: 9px; top: 6px; left: 6px; }
+            #status { bottom: 190px; left: 6px; font-size: 10px; padding: 6px 8px; min-width: 120px; }
+            #legend { bottom: 140px; right: 6px; padding: 4px 8px; font-size: 7px; }
+            #legend .swatch { width: 10px; height: 8px; }
+            #package-info { top: 60px; right: 6px; padding: 4px 8px; font-size: 8px; min-width: 80px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info">
+        <h1>⚡ <span>NAND</span> Packaging</h1>
+        <div class="sub">BGA vs TSOP · Signal Flow</div>
+        <div class="disclaimer">Simplified 3D model – realistic package internals & signal paths</div>
+    </div>
+
+    <div id="status">
+        <div class="label">Package View</div>
+        <div style="font-size:13px; font-weight:600;" id="packageDisplay">BGA (Ball Grid Array)</div>
+        <div class="label" style="margin-top:4px;">Operation</div>
+        <div class="value active" id="stateDisplay">Standby</div>
+        <div class="bias" id="biasDisplay">⚡ Idle</div>
+        <div class="flow-label" id="flowDisplay">⏸ No signal</div>
+    </div>
+
+    <div id="package-info">
+        <div class="label">Package Type</div>
+        <div class="val bga" id="pkgTypeDisplay">BGA</div>
+        <div class="label" style="margin-top:4px;">Pins / Balls</div>
+        <div class="val" id="pinCountDisplay">48</div>
+        <div class="label" style="margin-top:4px;">Die Size</div>
+        <div class="val" id="dieSizeDisplay">5.2 mm²</div>
+    </div>
+
+    <div id="legend">
+        <div class="row"><span class="swatch bga"></span> BGA Package</div>
+        <div class="row"><span class="swatch tsop"></span> TSOP Package</div>
+        <div class="row"><span class="swatch die"></span> NAND Die</div>
+        <div class="row"><span class="swatch wire"></span> Wire Bonds</div>
+    </div>
+
+    <div id="controls">
+        <label>Package:
+            <select id="pkgSelect">
+                <option value="bga">BGA</option>
+                <option value="tsop">TSOP</option>
+            </select>
+        </label>
+        <button id="btn-read">🔍 Read</button>
+        <button id="btn-write">✏️ Program</button>
+        <button id="btn-erase">🗑️ Erase</button>
+        <button id="btn-reset">⟲ Reset</button>
+        <span class="badge">drag rotate · scroll zoom</span>
+    </div>
+
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/renderers/CSS2DRenderer.js"></script>
+
+    <script>
+    (function() {
+        // ----- DOM refs -----
+        const stateDisplay = document.getElementById('stateDisplay');
+        const biasDisplay = document.getElementById('biasDisplay');
+        const flowDisplay = document.getElementById('flowDisplay');
+        const packageDisplay = document.getElementById('packageDisplay');
+        const pkgTypeDisplay = document.getElementById('pkgTypeDisplay');
+        const pinCountDisplay = document.getElementById('pinCountDisplay');
+        const dieSizeDisplay = document.getElementById('dieSizeDisplay');
+        const pkgSelect = document.getElementById('pkgSelect');
+
+        // ----- Configuration -----
+        let currentPackage = 'bga'; // 'bga' or 'tsop'
+        let isAnimating = false;
+        let animationQueue = [];
+        let operation = 'idle';
+
+        // Package parameters
+        const PKG = {
+            bga: {
+                width: 4.0,
+                depth: 4.0,
+                height: 0.8,
+                balls: 48,
+                ballsPerSide: 8,
+                dieWidth: 2.8,
+                dieDepth: 2.2,
+                dieHeight: 0.2,
+                color: 0x4fc3f7,
+                pinLabel: 'Balls',
+                pinCount: '48 (8×8)',
+                dieSize: '5.2 mm²'
+            },
+            tsop: {
+                width: 5.0,
+                depth: 2.0,
+                height: 0.6,
+                leads: 48,
+                leadsPerSide: 12,
+                dieWidth: 3.2,
+                dieDepth: 1.4,
+                dieHeight: 0.2,
+                color: 0xffd54f,
+                pinLabel: 'Leads',
+                pinCount: '48 (12 per side)',
+                dieSize: '4.5 mm²'
+            }
+        };
+
+        // ----- Three.js Scene -----
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x080816);
+
+        const camera = new THREE.PerspectiveCamera(30, window.innerWidth/window.innerHeight, 0.1, 30);
+        camera.position.set(6, 4, 8);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        document.body.appendChild(renderer.domElement);
+
+        const labelRenderer = new THREE.CSS2DRenderer();
+        labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        labelRenderer.domElement.style.position = 'absolute';
+        labelRenderer.domElement.style.top = '0px';
+        labelRenderer.domElement.style.left = '0px';
+        labelRenderer.domElement.style.pointerEvents = 'none';
+        document.body.appendChild(labelRenderer.domElement);
+
+        const orbitControls = new THREE.OrbitControls(camera, renderer.domElement);
+        orbitControls.enableDamping = true;
+        orbitControls.dampingFactor = 0.08;
+        orbitControls.target.set(0, 0, 0);
+        orbitControls.minDistance = 3;
+        orbitControls.maxDistance = 20;
+
+        // ----- Lighting -----
+        const ambient = new THREE.AmbientLight(0x334466, 0.5);
+        scene.add(ambient);
+        const main = new THREE.DirectionalLight(0xffeedd, 1.6);
+        main.position.set(5, 10, 7);
+        main.castShadow = true;
+        scene.add(main);
+        const fill = new THREE.DirectionalLight(0x4488ff, 0.4);
+        fill.position.set(-6, 4, -5);
+        scene.add(fill);
+        const rim = new THREE.DirectionalLight(0x88aaff, 0.3);
+        rim.position.set(-3, -5, 8);
+        scene.add(rim);
+        const grid = new THREE.GridHelper(10, 10, 0x446688, 0x224466);
+        grid.position.y = -2.0;
+        scene.add(grid);
+
+        // ----- Main container -----
+        const pkgGroup = new THREE.Group();
+        scene.add(pkgGroup);
+
+        // ----- Materials -----
+        const matBGA = new THREE.MeshStandardMaterial({
+            color: 0x1a2a4a,
+            roughness: 0.3,
+            metalness: 0.4,
+            transparent: true,
+            opacity: 0.25
+        });
+        const matBGAEdge = new THREE.LineBasicMaterial({ color: 0x4fc3f7 });
+        const matTSOP = new THREE.MeshStandardMaterial({
+            color: 0x1a2a3a,
+            roughness: 0.3,
+            metalness: 0.4,
+            transparent: true,
+            opacity: 0.25
+        });
+        const matTSOPEdge = new THREE.LineBasicMaterial({ color: 0xffd54f });
+        const matDie = new THREE.MeshStandardMaterial({
+            color: 0x81c784,
+            roughness: 0.3,
+            metalness: 0.2,
+            emissive: 0x1a3a1a,
+            emissiveIntensity: 0.1
+        });
+        const matBall = new THREE.MeshStandardMaterial({
+            color: 0xaaaaaa,
+            roughness: 0.3,
+            metalness: 0.8,
+            emissive: 0x444444,
+            emissiveIntensity: 0.1
+        });
+        const matLead = new THREE.MeshStandardMaterial({
+            color: 0xcccccc,
+            roughness: 0.2,
+            metalness: 0.9,
+            emissive: 0x555555,
+            emissiveIntensity: 0.1
+        });
+        const matWire = new THREE.MeshStandardMaterial({
+            color: 0xffb74d,
+            emissive: 0x4a2a00,
+            emissiveIntensity: 0.2,
+            roughness: 0.4,
+            metalness: 0.6
+        });
+        const matWireActive = new THREE.MeshStandardMaterial({
+            color: 0x4fc3f7,
+            emissive: 0x0088ff,
+            emissiveIntensity: 0.5,
+            roughness: 0.3,
+            metalness: 0.3
+        });
+        const matSubstrate = new THREE.MeshStandardMaterial({
+            color: 0x2a3a4a,
+            roughness: 0.6,
+            metalness: 0.1
+        });
+
+        // ----- Store references for animation -----
+        let packageObjects = {
+            bga: { group: null, balls: [], wires: [], die: null, leads: [] },
+            tsop: { group: null, balls: [], wires: [], die: null, leads: [] }
+        };
+        let currentObjects = null;
+
+        // ----- Build BGA Package -----
+        function buildBGA() {
+            const group = new THREE.Group();
+            const cfg = PKG.bga;
+
+            // Substrate (transparent)
+            const sub = new THREE.Mesh(
+                new THREE.BoxGeometry(cfg.width, 0.15, cfg.depth),
+                matBGA
+            );
+            sub.position.y = 0;
+            sub.castShadow = true;
+            group.add(sub);
+
+            // Substrate edge
+            const edge = new THREE.EdgesGeometry(new THREE.BoxGeometry(cfg.width, 0.15, cfg.depth));
+            const edgeLine = new THREE.LineSegments(edge, matBGAEdge);
+            edgeLine.position.y = 0;
+            group.add(edgeLine);
+
+            // Die (on top of substrate)
+            const die = new THREE.Mesh(
+                new THREE.BoxGeometry(cfg.dieWidth, cfg.dieHeight, cfg.dieDepth),
+                matDie
+            );
+            die.position.set(0, 0.12, 0);
+            die.castShadow = true;
+            group.add(die);
+
+            // BGA balls (bottom)
+            const balls = [];
+            const spacingX = cfg.width / (cfg.ballsPerSide + 1);
+            const spacingZ = cfg.depth / (cfg.ballsPerSide + 1);
+            const startX = -cfg.width/2 + spacingX;
+            const startZ = -cfg.depth/2 + spacingX;
+
+            for (let i = 0; i < cfg.ballsPerSide; i++) {
+                for (let j = 0; j < cfg.ballsPerSide; j++) {
+                    const ball = new THREE.Mesh(
+                        new THREE.SphereGeometry(0.08, 12, 12),
+                        matBall
+                    );
+                    const x = startX + i * spacingX;
+                    const z = startZ + j * spacingX;
+                    // Skip some balls for realistic pattern (edge balls only for demo)
+                    if (i === 0 || i === cfg.ballsPerSide-1 || j === 0 || j === cfg.ballsPerSide-1) {
+                        ball.position.set(x, -0.08, z);
+                        ball.castShadow = true;
+                        group.add(ball);
+                        balls.push(ball);
+                    }
+                }
+            }
+
+            // Wire bonds (from die to substrate edge)
+            const wires = [];
+            const numWires = 16;
+            for (let i = 0; i < numWires; i++) {
+                const angle = (i / numWires) * Math.PI * 2;
+                const radius = cfg.dieWidth * 0.45;
+                const startX = Math.cos(angle) * radius * 0.6;
+                const startZ = Math.sin(angle) * radius * 0.6;
+                const endX = Math.cos(angle) * cfg.width * 0.4;
+                const endZ = Math.sin(angle) * cfg.depth * 0.4;
+
+                // Create a curved wire using a TubeGeometry
+                const curve = new THREE.QuadraticBezierCurve3(
+                    new THREE.Vector3(startX, 0.22, startZ),
+                    new THREE.Vector3((startX+endX)/2, 0.35, (startZ+endZ)/2),
+                    new THREE.Vector3(endX, 0.15, endZ)
+                );
+                const tube = new THREE.TubeGeometry(curve, 8, 0.015, 6, false);
+                const wire = new THREE.Mesh(tube, matWire);
+                wire.castShadow = true;
+                group.add(wire);
+                wires.push(wire);
+            }
+
+            // Package label (CSS2D)
+            const div = document.createElement('div');
+            div.textContent = 'BGA Package';
+            div.style.cssText = 'color:#4fc3f7;font-size:11px;font-weight:600;text-shadow:0 0 20px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:2px 10px;border-radius:10px;border:1px solid #4fc3f7';
+            const label = new THREE.CSS2DObject(div);
+            label.position.set(0, cfg.height/2 + 0.3, 0);
+            group.add(label);
+
+            return {
+                group: group,
+                die: die,
+                balls: balls,
+                wires: wires,
+                leads: []
+            };
+        }
+
+        // ----- Build TSOP Package -----
+        function buildTSOP() {
+            const group = new THREE.Group();
+            const cfg = PKG.tsop;
+
+            // Substrate (transparent)
+            const sub = new THREE.Mesh(
+                new THREE.BoxGeometry(cfg.width, 0.15, cfg.depth),
+                matTSOP
+            );
+            sub.position.y = 0;
+            sub.castShadow = true;
+            group.add(sub);
+
+            // Substrate edge
+            const edge = new THREE.EdgesGeometry(new THREE.BoxGeometry(cfg.width, 0.15, cfg.depth));
+            const edgeLine = new THREE.LineSegments(edge, matTSOPEdge);
+            edgeLine.position.y = 0;
+            group.add(edgeLine);
+
+            // Die (on top of substrate)
+            const die = new THREE.Mesh(
+                new THREE.BoxGeometry(cfg.dieWidth, cfg.dieHeight, cfg.dieDepth),
+                matDie
+            );
+            die.position.set(0, 0.12, 0);
+            die.castShadow = true;
+            group.add(die);
+
+            // TSOP leads (gull-wing style on sides)
+            const leads = [];
+            const leadsPerSide = cfg.leadsPerSide;
+            const leadLength = 0.4;
+            const leadWidth = 0.04;
+            const leadSpacing = cfg.depth / (leadsPerSide + 1);
+            const startZ = -cfg.depth/2 + leadSpacing;
+
+            // Left side leads
+            for (let i = 0; i < leadsPerSide; i++) {
+                const z = startZ + i * leadSpacing;
+                const leadGroup = new THREE.Group();
+                // Horizontal part (extending outward)
+                const horiz = new THREE.Mesh(
+                    new THREE.BoxGeometry(leadLength, 0.02, leadWidth),
+                    matLead
+                );
+                horiz.position.set(-cfg.width/2 - leadLength/2, -0.05, z);
+                leadGroup.add(horiz);
+                // Vertical part (going down)
+                const vert = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.02, 0.12, leadWidth),
+                    matLead
+                );
+                vert.position.set(-cfg.width/2 - leadLength, -0.11, z);
+                leadGroup.add(vert);
+                // Horizontal foot
+                const foot = new THREE.Mesh(
+                    new THREE.BoxGeometry(leadLength * 0.6, 0.02, leadWidth),
+                    matLead
+                );
+                foot.position.set(-cfg.width/2 - leadLength * 0.7, -0.17, z);
+                leadGroup.add(foot);
+                group.add(leadGroup);
+                leads.push(leadGroup);
+            }
+
+            // Right side leads
+            for (let i = 0; i < leadsPerSide; i++) {
+                const z = startZ + i * leadSpacing;
+                const leadGroup = new THREE.Group();
+                const horiz = new THREE.Mesh(
+                    new THREE.BoxGeometry(leadLength, 0.02, leadWidth),
+                    matLead
+                );
+                horiz.position.set(cfg.width/2 + leadLength/2, -0.05, z);
+                leadGroup.add(horiz);
+                const vert = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.02, 0.12, leadWidth),
+                    matLead
+                );
+                vert.position.set(cfg.width/2 + leadLength, -0.11, z);
+                leadGroup.add(vert);
+                const foot = new THREE.Mesh(
+                    new THREE.BoxGeometry(leadLength * 0.6, 0.02, leadWidth),
+                    matLead
+                );
+                foot.position.set(cfg.width/2 + leadLength * 0.7, -0.17, z);
+                leadGroup.add(foot);
+                group.add(leadGroup);
+                leads.push(leadGroup);
+            }
+
+            // Wire bonds (from die to leads)
+            const wires = [];
+            const numWires = 12;
+            for (let i = 0; i < numWires; i++) {
+                const side = i < numWires/2 ? -1 : 1;
+                const idx = i % (numWires/2);
+                const t = idx / (numWires/2 - 1);
+                const z = -cfg.depth/2 * 0.6 + t * cfg.depth * 0.6;
+                const startX = side * cfg.dieWidth * 0.35;
+                const endX = side * cfg.width * 0.42;
+                const startZ = z * 0.5;
+                const endZ = z;
+
+                const curve = new THREE.QuadraticBezierCurve3(
+                    new THREE.Vector3(startX, 0.22, startZ),
+                    new THREE.Vector3((startX+endX)/2, 0.38, (startZ+endZ)/2),
+                    new THREE.Vector3(endX, 0.15, endZ)
+                );
+                const tube = new THREE.TubeGeometry(curve, 8, 0.015, 6, false);
+                const wire = new THREE.Mesh(tube, matWire);
+                wire.castShadow = true;
+                group.add(wire);
+                wires.push(wire);
+            }
+
+            // Package label
+            const div = document.createElement('div');
+            div.textContent = 'TSOP Package';
+            div.style.cssText = 'color:#ffd54f;font-size:11px;font-weight:600;text-shadow:0 0 20px rgba(0,0,0,0.9);background:rgba(0,0,0,0.5);padding:2px 10px;border-radius:10px;border:1px solid #ffd54f';
+            const label = new THREE.CSS2DObject(div);
+            label.position.set(0, cfg.height/2 + 0.3, 0);
+            group.add(label);
+
+            return {
+                group: group,
+                die: die,
+                balls: [],
+                wires: wires,
+                leads: leads
+            };
+        }
+
+        // ----- Build and store both packages -----
+        const bgaData = buildBGA();
+        packageObjects.bga = bgaData;
+        pkgGroup.add(bgaData.group);
+        bgaData.group.visible = true;
+
+        const tsopData = buildTSOP();
+        packageObjects.tsop = tsopData;
+        pkgGroup.add(tsopData.group);
+        tsopData.group.visible = false;
+
+        currentObjects = bgaData;
+
+        // ----- Signal/Electron particles -----
+        const signalGroup = new THREE.Group();
+        pkgGroup.add(signalGroup);
+        const sigMat = new THREE.MeshStandardMaterial({
+            color: 0x4fc3f7,
+            emissive: 0x0088ff,
+            emissiveIntensity: 1.0,
+            transparent: true,
+            opacity: 0.9
+        });
+        const sigGeo = new THREE.SphereGeometry(0.04, 6, 6);
+        const NUM_SIGNALS = 80;
+        const signals = [];
+        for (let i = 0; i < NUM_SIGNALS; i++) {
+            const m = new THREE.Mesh(sigGeo, sigMat.clone());
+            m.visible = false;
+            signalGroup.add(m);
+            signals.push({
+                mesh: m,
+                pos: new THREE.Vector3(0, 0, 0),
+                target: new THREE.Vector3(0, 0, 0),
+                speed: 0.02 + Math.random() * 0.03,
+                active: false,
+                path: []
+            });
+        }
+
+        // ----- Animation engine for signal flow -----
+        function animateSignals(pathPoints, callback, flowText, operationName) {
+            if (isAnimating) {
+                animationQueue.push({ path: pathPoints, callback: callback, flowText: flowText, operationName: operationName });
+                return;
+            }
+            isAnimating = true;
+            operation = operationName || 'active';
+            if (flowText) flowDisplay.textContent = flowText;
+            stateDisplay.textContent = operationName || 'Active';
+            stateDisplay.className = 'value active';
+
+            // Update wire colors
+            const wires = currentObjects.wires;
+            for (const w of wires) {
+                w.material = matWireActive;
+            }
+
+            signals.forEach(s => { s.active = false; s.mesh.visible = false; });
+
+            const numActive = Math.min(NUM_SIGNALS, pathPoints.length * 2);
+            const used = new Set();
+            for (let i = 0; i < numActive; i++) {
+                let idx;
+                do { idx = Math.floor(Math.random() * pathPoints.length); }
+                while (used.has(idx) && used.size < pathPoints.length);
+                used.add(idx);
+                const s = signals[i];
+                s.active = true;
+                s.mesh.visible = true;
+                s.pos.copy(pathPoints[idx]);
+                s.mesh.position.copy(s.pos);
+                const tIdx = Math.min(idx + 1 + Math.floor(Math.random() * 4), pathPoints.length - 1);
+                s.target.copy(pathPoints[tIdx]);
+                s.speed = 0.015 + Math.random() * 0.025;
+                s.mesh.material.color.setHex(0x4fc3f7);
+                s.mesh.material.emissive.setHex(0x0088ff);
+            }
+            for (let i = numActive; i < signals.length; i++) {
+                signals[i].active = false;
+                signals[i].mesh.visible = false;
+            }
+
+            let frame = 0, maxF = 300;
+            function step() {
+                let moving = false;
+                for (const s of signals) {
+                    if (!s.active) continue;
+                    const d = new THREE.Vector3().copy(s.target).sub(s.pos);
+                    const dist = d.length();
+                    if (dist < 0.04) {
+                        const nxt = Math.floor(Math.random() * pathPoints.length);
+                        s.target.copy(pathPoints[nxt]);
+                        s.pos.copy(s.mesh.position);
+                        continue;
+                    }
+                    d.normalize().multiplyScalar(s.speed);
+                    s.pos.add(d);
+                    s.mesh.position.copy(s.pos);
+                    moving = true;
+                }
+                frame++;
+                if (moving && frame < maxF) {
+                    requestAnimationFrame(step);
+                } else {
+                    signals.forEach(s => { s.active = false; s.mesh.visible = false; });
+                    // Reset wire colors
+                    for (const w of wires) {
+                        w.material = matWire;
+                    }
+                    isAnimating = false;
+                    operation = 'idle';
+                    if (flowText) flowDisplay.textContent = '⏸ Idle';
+                    stateDisplay.textContent = 'Standby';
+                    stateDisplay.className = 'value active';
+                    if (callback) callback();
+                    if (animationQueue.length > 0) {
+                        const n = animationQueue.shift();
+                        animateSignals(n.path, n.callback, n.flowText, n.operationName);
+                    }
+                }
+            }
+            step();
+        }
+
+        // ----- Generate signal paths for operations -----
+        function generateSignalPath(pkgType, op) {
+            const pts = [];
+            const cfg = pkgType === 'bga' ? PKG.bga : PKG.tsop;
+            const isBGA = pkgType === 'bga';
+
+            // Signal path: external pin/ball → wire bond → die → wire bond → external pin/ball
+            const numPaths = 20;
+
+            for (let i = 0; i < numPaths; i++) {
+                const angle = (i / numPaths) * Math.PI * 2 + Math.random() * 0.2;
+                const radiusOuter = isBGA ? cfg.width * 0.4 : cfg.width * 0.45;
+                const radiusInner = cfg.dieWidth * 0.3;
+
+                const x1 = Math.cos(angle) * radiusOuter;
+                const z1 = Math.sin(angle) * (isBGA ? cfg.depth * 0.4 : cfg.depth * 0.3);
+                const x2 = Math.cos(angle) * radiusInner * 0.6;
+                const z2 = Math.sin(angle) * radiusInner * 0.6;
+
+                // External point (pin/ball)
+                const yExt = isBGA ? -0.08 : -0.17;
+                const yDie = 0.12;
+
+                if (op === 'read') {
+                    // Read: signal from external → die → external
+                    pts.push(new THREE.Vector3(x1, yExt, z1));
+                    pts.push(new THREE.Vector3(x1, 0.1, z1));
+                    pts.push(new THREE.Vector3(x2, 0.25, z2));
+                    pts.push(new THREE.Vector3(x2, yDie + 0.05, z2));
+                    pts.push(new THREE.Vector3(x2, 0.25, z2));
+                    pts.push(new THREE.Vector3(x1, 0.1, z1));
+                    pts.push(new THREE.Vector3(x1, yExt, z1));
+                } else if (op === 'write') {
+                    // Write: signal from external → die (programming)
+                    pts.push(new THREE.Vector3(x1, yExt, z1));
+                    pts.push(new THREE.Vector3(x1, 0.1, z1));
+                    pts.push(new THREE.Vector3(x2, 0.25, z2));
+                    pts.push(new THREE.Vector3(x2, yDie + 0.05, z2));
+                } else if (op === 'erase') {
+                    // Erase: signal from die → external
+                    pts.push(new THREE.Vector3(x2, yDie + 0.05, z2));
+                    pts.push(new THREE.Vector3(x2, 0.25, z2));
+                    pts.push(new THREE.Vector3(x1, 0.1, z1));
+                    pts.push(new THREE.Vector3(x1, yExt, z1));
+                }
+            }
+            return pts;
+        }
+
+        // ----- Operations -----
+        function doRead() {
+            const pkg = currentPackage;
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateSignalPath(pkg, 'read'),
+                    callback: null,
+                    flowText: '🔍 Read signal flow...',
+                    operationName: 'Reading'
+                });
+                return;
+            }
+            const path = generateSignalPath(pkg, 'read');
+            biasDisplay.textContent = '⚡ V_CG=V_read, V_DS=small';
+            animateSignals(path, () => {
+                biasDisplay.textContent = '⚡ Standby';
+            }, '🔍 Reading data... (signal: pin → die → pin)', 'Reading');
+        }
+
+        function doWrite() {
+            const pkg = currentPackage;
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateSignalPath(pkg, 'write'),
+                    callback: null,
+                    flowText: '✏️ Program signal flow...',
+                    operationName: 'Programming'
+                });
+                return;
+            }
+            const path = generateSignalPath(pkg, 'write');
+            biasDisplay.textContent = '⚡ V_CG=18V, FN Tunneling';
+            animateSignals(path, () => {
+                biasDisplay.textContent = '⚡ Standby';
+            }, '✏️ Programming... (signal: pin → die)', 'Programming');
+        }
+
+        function doErase() {
+            const pkg = currentPackage;
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateSignalPath(pkg, 'erase'),
+                    callback: null,
+                    flowText: '🗑️ Erase signal flow...',
+                    operationName: 'Erasing'
+                });
+                return;
+            }
+            const path = generateSignalPath(pkg, 'erase');
+            biasDisplay.textContent = '⚡ V_sub=18V, FN Tunneling';
+            animateSignals(path, () => {
+                biasDisplay.textContent = '⚡ Standby';
+            }, '🗑️ Erasing... (signal: die → pin)', 'Erasing');
+        }
+
+        function switchPackage(type) {
+            if (isAnimating) {
+                setTimeout(() => switchPackage(type), 500);
+                return;
+            }
+            currentPackage = type;
+            // Toggle visibility
+            packageObjects.bga.group.visible = (type === 'bga');
+            packageObjects.tsop.group.visible = (type === 'tsop');
+            currentObjects = type === 'bga' ? packageObjects.bga : packageObjects.tsop;
+
+            // Update UI
+            const cfg = type === 'bga' ? PKG.bga : PKG.tsop;
+            packageDisplay.textContent = type === 'bga' ? 'BGA (Ball Grid Array)' : 'TSOP (Thin Small Outline Package)';
+            pkgTypeDisplay.textContent = type.toUpperCase();
+            pkgTypeDisplay.className = 'val ' + type;
+            pinCountDisplay.textContent = cfg.pinCount;
+            dieSizeDisplay.textContent = cfg.dieSize;
+
+            // Reset state
+            stateDisplay.textContent = 'Standby';
+            stateDisplay.className = 'value active';
+            biasDisplay.textContent = '⚡ Idle';
+            flowDisplay.textContent = '⏸ No signal';
+
+            // Reset camera position for better view
+            if (type === 'bga') {
+                camera.position.set(4, 3, 6);
+            } else {
+                camera.position.set(5, 3.5, 7);
+            }
+            orbitControls.target.set(0, 0, 0);
+            orbitControls.update();
+
+            pkgSelect.value = type;
+        }
+
+        function resetView() {
+            camera.position.set(5, 3.5, 7);
+            orbitControls.target.set(0, 0, 0);
+            orbitControls.update();
+            if (isAnimating) {
+                // Force stop animation
+                isAnimating = false;
+                signals.forEach(s => { s.active = false; s.mesh.visible = false; });
+                for (const w of currentObjects.wires) {
+                    w.material = matWire;
+                }
+                animationQueue = [];
+                stateDisplay.textContent = 'Standby';
+                stateDisplay.className = 'value active';
+                biasDisplay.textContent = '⚡ Idle';
+                flowDisplay.textContent = '⏸ No signal';
+            }
+        }
+
+        // ----- UI Events -----
+        document.getElementById('btn-read').addEventListener('click', doRead);
+        document.getElementById('btn-write').addEventListener('click', doWrite);
+        document.getElementById('btn-erase').addEventListener('click', doErase);
+        document.getElementById('btn-reset').addEventListener('click', resetView);
+
+        pkgSelect.addEventListener('change', (e) => {
+            switchPackage(e.target.value);
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') doRead();
+            if (e.key === 'w' || e.key === 'W') doWrite();
+            if (e.key === 'e' || e.key === 'E') doErase();
+            if (e.key === '1') switchPackage('bga');
+            if (e.key === '2') switchPackage('tsop');
+        });
+
+        // ----- Init -----
+        switchPackage('bga');
+
+        // ----- Resize -----
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ----- Animation loop -----
+        function animate() {
+            requestAnimationFrame(animate);
+            orbitControls.update();
+            renderer.render(scene, camera);
+            labelRenderer.render(scene, camera);
+        }
+        animate();
+
+        console.log('✅ NAND Packaging Simulator (BGA vs TSOP) loaded.');
+        console.log('[R]ead  [W]rite  [E]rase  |  [1] BGA  [2] TSOP');
+
+    })();
+    </script>
+</body>
+</html>

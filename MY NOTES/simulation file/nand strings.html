@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D NAND Architecture – Strings & Arrays</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #0a0a1a; font-family: 'Segoe UI', Tahoma, sans-serif; color: #eee; }
+        
+        #info {
+            position: absolute; top: 12px; left: 12px;
+            background: rgba(10,10,30,0.88); padding: 10px 16px; border-radius: 10px;
+            border-left: 4px solid #4fc3f7; backdrop-filter: blur(6px);
+            max-width: 260px; pointer-events: none; z-index: 10;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.7);
+        }
+        #info h1 { margin: 0 0 2px; font-size: 17px; font-weight: 300; letter-spacing: 1px; }
+        #info h1 span { color: #4fc3f7; font-weight: 600; }
+        #info .sub { font-size: 10px; opacity: 0.6; }
+        #info .disclaimer { font-size: 8px; opacity: 0.3; margin-top: 4px; padding-top: 4px; border-top: 1px solid #2a2a4a; font-style: italic; }
+
+        #status {
+            position: absolute; bottom: 160px; left: 12px;
+            background: rgba(0,0,0,0.8); padding: 10px 14px; border-radius: 8px;
+            font-family: 'Courier New', monospace; font-size: 11px;
+            border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            pointer-events: none; z-index: 10; min-width: 170px;
+        }
+        #status .label { opacity: 0.5; font-size: 8px; text-transform: uppercase; letter-spacing: 1px; }
+        #status .value { font-size: 14px; font-weight: 600; }
+        #status .value.erased { color: #81c784; }
+        #status .value.programmed { color: #ffb74d; }
+        #status .bias { margin-top: 2px; font-size: 9px; opacity: 0.5; }
+        #status .flow-label { margin-top: 4px; font-size: 10px; color: #4fc3f7; }
+
+        #controls {
+            position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+            background: rgba(20,20,40,0.94); backdrop-filter: blur(12px);
+            padding: 10px 16px; border-radius: 40px;
+            display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+            border: 1px solid #3a4a6a; box-shadow: 0 4px 30px rgba(0,0,0,0.8);
+            z-index: 20; pointer-events: auto;
+            max-width: 98%;
+        }
+        #controls button {
+            padding: 5px 14px; font-size: 11px; font-weight: 600;
+            border: none; border-radius: 30px; cursor: pointer;
+            transition: 0.2s; color: white;
+        }
+        #controls button:hover { transform: scale(1.05); filter: brightness(1.2); }
+        #controls button:active { transform: scale(0.95); }
+        #btn-read { background: #2a7a8a; }
+        #btn-write { background: #d48a2a; }
+        #btn-erase { background: #8a3a3a; }
+        #btn-reset { background: #3a4a6a; }
+        #btn-mode { background: #4a5a7a; }
+        #controls select {
+            padding: 3px 8px; border-radius: 12px; background: #2a3a5a; color: white;
+            border: none; font-size: 10px; cursor: pointer;
+        }
+        #controls label { font-size: 10px; display: flex; align-items: center; gap: 3px; color: #aaa; }
+        #controls .badge { color: #555; font-size: 8px; padding: 0 4px; }
+
+        #legend {
+            position: absolute; bottom: 110px; right: 12px;
+            background: rgba(0,0,0,0.8); border-radius: 8px;
+            padding: 8px 12px; border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            z-index: 10; pointer-events: none; font-size: 9px;
+        }
+        #legend .row { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+        #legend .swatch { width: 14px; height: 10px; border-radius: 2px; border: 1px solid #444; }
+        #legend .swatch.erased { background: #81c784; }
+        #legend .swatch.programmed { background: #ffb74d; }
+        #legend .swatch.wl { background: #4fc3f7; }
+        #legend .swatch.bl { background: #ffd54f; }
+        #legend .swatch.sel { background: #ce93d8; }
+
+        #cell-detail {
+            position: absolute; top: 80px; right: 12px;
+            background: rgba(0,0,0,0.85); border-radius: 8px;
+            padding: 8px 12px; border: 1px solid #2a3a5a; backdrop-filter: blur(4px);
+            z-index: 10; pointer-events: none; font-size: 10px;
+            min-width: 120px; display: none;
+        }
+        #cell-detail .label { opacity: 0.5; font-size: 8px; text-transform: uppercase; }
+        #cell-detail .val { font-weight: 600; }
+
+        @media (max-width:700px) {
+            #controls { flex-direction: column; gap: 4px; width: 96%; border-radius: 16px; padding: 8px; bottom: 8px; }
+            #info { max-width: 150px; padding: 6px 10px; font-size: 9px; top: 6px; left: 6px; }
+            #status { bottom: 180px; left: 6px; font-size: 10px; padding: 6px 8px; min-width: 120px; }
+            #legend { bottom: 140px; right: 6px; padding: 4px 8px; font-size: 7px; }
+            #legend .swatch { width: 10px; height: 8px; }
+            #cell-detail { top: 60px; right: 6px; padding: 4px 8px; font-size: 8px; min-width: 80px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info">
+        <h1>⚡ <span>NAND</span> Architecture</h1>
+        <div class="sub">Strings & Arrays · 4×4 Matrix</div>
+        <div class="disclaimer">Simplified educational model · Quantum effects not simulated</div>
+    </div>
+
+    <div id="status">
+        <div class="label">Selected Cell</div>
+        <div style="font-size:13px; font-weight:600;" id="cellPos">String 0, Cell 0</div>
+        <div class="label" style="margin-top:4px;">State</div>
+        <div class="value erased" id="stateDisplay">ERASED (1)</div>
+        <div class="bias" id="biasDisplay">⚡ Standby</div>
+        <div class="flow-label" id="flowDisplay">⏸ Idle</div>
+    </div>
+
+    <div id="cell-detail">
+        <div class="label">Floating Gate</div>
+        <div class="val" id="fgDetail">Empty</div>
+        <div class="label" style="margin-top:4px;">V<sub>t</sub></div>
+        <div class="val" id="vtDetail">Low (0.5V)</div>
+    </div>
+
+    <div id="legend">
+        <div class="row"><span class="swatch erased"></span> Erased (1)</div>
+        <div class="row"><span class="swatch programmed"></span> Programmed (0)</div>
+        <div class="row"><span class="swatch wl"></span> Word Line (WL)</div>
+        <div class="row"><span class="swatch bl"></span> Bit Line (BL)</div>
+        <div class="row"><span class="swatch sel"></span> Select Line</div>
+    </div>
+
+    <div id="controls">
+        <label>String:
+            <select id="stringSelect">
+                <option value="0">0</option><option value="1">1</option>
+                <option value="2">2</option><option value="3">3</option>
+            </select>
+        </label>
+        <label>Cell:
+            <select id="cellSelect">
+                <option value="0">0</option><option value="1">1</option>
+                <option value="2">2</option><option value="3">3</option>
+            </select>
+        </label>
+        <button id="btn-write">✏️ Program</button>
+        <button id="btn-read">🔍 Read</button>
+        <button id="btn-erase">🗑️ Erase</button>
+        <button id="btn-reset">⟲ Reset</button>
+        <button id="btn-mode">📐 Array</button>
+        <span class="badge">drag to rotate · click cell</span>
+    </div>
+
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/renderers/CSS2DRenderer.js"></script>
+
+    <script>
+    (function() {
+        // ----- DOM refs -----
+        const stateDisplay = document.getElementById('stateDisplay');
+        const biasDisplay = document.getElementById('biasDisplay');
+        const flowDisplay = document.getElementById('flowDisplay');
+        const cellPos = document.getElementById('cellPos');
+        const fgDetail = document.getElementById('fgDetail');
+        const vtDetail = document.getElementById('vtDetail');
+        const stringSelect = document.getElementById('stringSelect');
+        const cellSelect = document.getElementById('cellSelect');
+        const modeBtn = document.getElementById('btn-mode');
+
+        // ----- Configuration -----
+        const NUM_STRINGS = 4;
+        const NUM_CELLS = 4;
+        const CELL_SIZE = 0.7;
+        const SPACING_X = 1.0;
+        const SPACING_Y = 0.9;
+        const OFFSET_X = -(NUM_STRINGS-1) * SPACING_X / 2;
+        const OFFSET_Y = -(NUM_CELLS-1) * SPACING_Y / 2;
+
+        // State: cellData[string][cell] = 0 (erased) or 1 (programmed)
+        let cellData = Array.from({length: NUM_STRINGS}, () => Array(NUM_CELLS).fill(0));
+        let selectedString = 0;
+        let selectedCell = 0;
+        let isAnimating = false;
+        let animationQueue = [];
+        let viewMode = 'array'; // 'array' or 'string'
+
+        // ----- Three.js Scene -----
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a0a1a);
+
+        const camera = new THREE.PerspectiveCamera(35, window.innerWidth/window.innerHeight, 0.1, 80);
+        camera.position.set(8, 6, 12);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        document.body.appendChild(renderer.domElement);
+
+        const labelRenderer = new THREE.CSS2DRenderer();
+        labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        labelRenderer.domElement.style.position = 'absolute';
+        labelRenderer.domElement.style.top = '0px';
+        labelRenderer.domElement.style.left = '0px';
+        labelRenderer.domElement.style.pointerEvents = 'none';
+        document.body.appendChild(labelRenderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.target.set(0, 0, 0);
+        controls.minDistance = 3;
+        controls.maxDistance = 30;
+
+        // ----- Lighting -----
+        const ambient = new THREE.AmbientLight(0x334466, 0.6);
+        scene.add(ambient);
+        const main = new THREE.DirectionalLight(0xffeedd, 2.0);
+        main.position.set(8, 15, 10);
+        main.castShadow = true;
+        scene.add(main);
+        const fill = new THREE.DirectionalLight(0x4488ff, 0.5);
+        fill.position.set(-10, 5, -8);
+        scene.add(fill);
+        const rim = new THREE.DirectionalLight(0x88aaff, 0.3);
+        rim.position.set(-4, -8, 15);
+        scene.add(rim);
+        const grid = new THREE.GridHelper(16, 16, 0x446688, 0x224466);
+        grid.position.y = -2.5;
+        scene.add(grid);
+
+        // ----- Materials -----
+        const matErased = new THREE.MeshStandardMaterial({ color: 0x81c784, roughness: 0.3, metalness: 0.3, emissive: 0x1a3a1a, emissiveIntensity: 0.2 });
+        const matProgrammed = new THREE.MeshStandardMaterial({ color: 0xffb74d, roughness: 0.3, metalness: 0.5, emissive: 0x4a2a00, emissiveIntensity: 0.3 });
+        const matSubstrate = new THREE.MeshStandardMaterial({ color: 0x556677, roughness: 0.6, metalness: 0.1 });
+        const matOxide = new THREE.MeshStandardMaterial({ color: 0x88aacc, roughness: 0.3, metalness: 0.0, transparent: true, opacity: 0.35 });
+        const matControl = new THREE.MeshStandardMaterial({ color: 0xccccdd, roughness: 0.2, metalness: 0.9 });
+        const matWL = new THREE.MeshStandardMaterial({ color: 0x4fc3f7, emissive: 0x1a4a6a, emissiveIntensity: 0.1 });
+        const matBL = new THREE.MeshStandardMaterial({ color: 0xffd54f, emissive: 0x4a3a00, emissiveIntensity: 0.1 });
+        const matSSL = new THREE.MeshStandardMaterial({ color: 0xce93d8, emissive: 0x2a1a3a, emissiveIntensity: 0.1 });
+        const matHighlight = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x4fc3f7, emissiveIntensity: 0.5, transparent: true, opacity: 0.3 });
+
+        // ----- Build the Array -----
+        const arrayGroup = new THREE.Group();
+        scene.add(arrayGroup);
+
+        // Store cell meshes for interaction
+        const cellMeshes = [];
+        const cellObjects = [];
+
+        // Create cells
+        for (let s = 0; s < NUM_STRINGS; s++) {
+            const x = OFFSET_X + s * SPACING_X;
+            for (let c = 0; c < NUM_CELLS; c++) {
+                const y = OFFSET_Y + c * SPACING_Y;
+                const group = new THREE.Group();
+                group.position.set(x, y, 0);
+
+                // Substrate
+                const sub = new THREE.Mesh(new THREE.BoxGeometry(CELL_SIZE*0.8, 0.12, CELL_SIZE*0.5), matSubstrate);
+                sub.position.y = -0.2;
+                group.add(sub);
+
+                // Tunnel oxide
+                const ox = new THREE.Mesh(new THREE.BoxGeometry(CELL_SIZE*0.7, 0.04, CELL_SIZE*0.4), matOxide);
+                ox.position.y = -0.04;
+                group.add(ox);
+
+                // Floating gate (changes color based on state)
+                const fgMat = cellData[s][c] === 0 ? matErased.clone() : matProgrammed.clone();
+                const fg = new THREE.Mesh(new THREE.BoxGeometry(CELL_SIZE*0.55, 0.16, CELL_SIZE*0.35), fgMat);
+                fg.position.y = 0.06;
+                fg.userData.isFG = true;
+                group.add(fg);
+
+                // Control gate
+                const cg = new THREE.Mesh(new THREE.BoxGeometry(CELL_SIZE*0.75, 0.06, CELL_SIZE*0.45), matControl);
+                cg.position.y = 0.18;
+                group.add(cg);
+
+                // Store reference
+                const obj = {
+                    group: group,
+                    fg: fg,
+                    string: s,
+                    cell: c,
+                    state: cellData[s][c]
+                };
+                cellObjects.push(obj);
+                arrayGroup.add(group);
+
+                // Highlight ring (invisible by default)
+                const ring = new THREE.Mesh(
+                    new THREE.RingGeometry(CELL_SIZE*0.5, CELL_SIZE*0.6, 16),
+                    new THREE.MeshBasicMaterial({ color: 0x4fc3f7, transparent: true, opacity: 0, side: THREE.DoubleSide })
+                );
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.y = 0.25;
+                ring.userData.isHighlight = true;
+                group.add(ring);
+                obj.ring = ring;
+            }
+        }
+
+        // ----- Word Lines (horizontal, at each cell level) -----
+        const wlGroup = new THREE.Group();
+        arrayGroup.add(wlGroup);
+
+        for (let c = 0; c < NUM_CELLS; c++) {
+            const y = OFFSET_Y + c * SPACING_Y;
+            const wl = new THREE.Mesh(
+                new THREE.BoxGeometry((NUM_STRINGS-1) * SPACING_X + 1.2, 0.04, 0.08),
+                matWL
+            );
+            wl.position.set(0, y + 0.22, 0.5);
+            wlGroup.add(wl);
+
+            // WL label (CSS2D)
+            const div = document.createElement('div');
+            div.textContent = 'WL' + c;
+            div.style.color = '#4fc3f7';
+            div.style.fontSize = '10px';
+            div.style.fontWeight = '600';
+            div.style.textShadow = '0 0 10px rgba(0,0,0,0.9)';
+            div.style.background = 'rgba(0,0,0,0.5)';
+            div.style.padding = '1px 6px';
+            div.style.borderRadius = '8px';
+            div.style.border = '1px solid #4fc3f7';
+            const label = new THREE.CSS2DObject(div);
+            label.position.set(0, y + 0.22, 0.9);
+            wlGroup.add(label);
+        }
+
+        // ----- Bit Lines (vertical, at each string) -----
+        const blGroup = new THREE.Group();
+        arrayGroup.add(blGroup);
+
+        for (let s = 0; s < NUM_STRINGS; s++) {
+            const x = OFFSET_X + s * SPACING_X;
+            const bl = new THREE.Mesh(
+                new THREE.BoxGeometry(0.06, (NUM_CELLS-1) * SPACING_Y + 1.4, 0.06),
+                matBL
+            );
+            bl.position.set(x, 0, -0.6);
+            blGroup.add(bl);
+
+            // BL label
+            const div = document.createElement('div');
+            div.textContent = 'BL' + s;
+            div.style.color = '#ffd54f';
+            div.style.fontSize = '10px';
+            div.style.fontWeight = '600';
+            div.style.textShadow = '0 0 10px rgba(0,0,0,0.9)';
+            div.style.background = 'rgba(0,0,0,0.5)';
+            div.style.padding = '1px 6px';
+            div.style.borderRadius = '8px';
+            div.style.border = '1px solid #ffd54f';
+            const label = new THREE.CSS2DObject(div);
+            label.position.set(x, OFFSET_Y + (NUM_CELLS-1) * SPACING_Y + 0.7, -0.9);
+            blGroup.add(label);
+        }
+
+        // ----- SSL (top of each string) -----
+        const sslGroup = new THREE.Group();
+        arrayGroup.add(sslGroup);
+
+        for (let s = 0; s < NUM_STRINGS; s++) {
+            const x = OFFSET_X + s * SPACING_X;
+            const ssl = new THREE.Mesh(
+                new THREE.BoxGeometry(CELL_SIZE*0.5, 0.1, CELL_SIZE*0.4),
+                matSSL
+            );
+            ssl.position.set(x, OFFSET_Y + NUM_CELLS * SPACING_Y + 0.2, 0);
+            sslGroup.add(ssl);
+        }
+
+        // GSL (bottom of each string)
+        const gslGroup = new THREE.Group();
+        arrayGroup.add(gslGroup);
+
+        for (let s = 0; s < NUM_STRINGS; s++) {
+            const x = OFFSET_X + s * SPACING_X;
+            const gsl = new THREE.Mesh(
+                new THREE.BoxGeometry(CELL_SIZE*0.5, 0.1, CELL_SIZE*0.4),
+                matSSL
+            );
+            gsl.position.set(x, OFFSET_Y - 0.2, 0);
+            gslGroup.add(gsl);
+        }
+
+        // ----- SSL/GSL Labels -----
+        const labelGroup = new THREE.Group();
+        arrayGroup.add(labelGroup);
+
+        const sslDiv = document.createElement('div');
+        sslDiv.textContent = 'SSL';
+        sslDiv.style.color = '#ce93d8';
+        sslDiv.style.fontSize = '9px';
+        sslDiv.style.fontWeight = '600';
+        sslDiv.style.textShadow = '0 0 10px rgba(0,0,0,0.9)';
+        sslDiv.style.background = 'rgba(0,0,0,0.5)';
+        sslDiv.style.padding = '1px 6px';
+        sslDiv.style.borderRadius = '8px';
+        sslDiv.style.border = '1px solid #ce93d8';
+        const sslLabel = new THREE.CSS2DObject(sslDiv);
+        sslLabel.position.set(0, OFFSET_Y + NUM_CELLS * SPACING_Y + 0.6, 0.6);
+        labelGroup.add(sslLabel);
+
+        const gslDiv = document.createElement('div');
+        gslDiv.textContent = 'GSL';
+        gslDiv.style.color = '#ce93d8';
+        gslDiv.style.fontSize = '9px';
+        gslDiv.style.fontWeight = '600';
+        gslDiv.style.textShadow = '0 0 10px rgba(0,0,0,0.9)';
+        gslDiv.style.background = 'rgba(0,0,0,0.5)';
+        gslDiv.style.padding = '1px 6px';
+        gslDiv.style.borderRadius = '8px';
+        gslDiv.style.border = '1px solid #ce93d8';
+        const gslLabel = new THREE.CSS2DObject(gslDiv);
+        gslLabel.position.set(0, OFFSET_Y - 0.6, 0.6);
+        labelGroup.add(gslLabel);
+
+        // Source Line label
+        const slDiv = document.createElement('div');
+        slDiv.textContent = 'Source Line (SL)';
+        slDiv.style.color = '#aaa';
+        slDiv.style.fontSize = '8px';
+        slDiv.style.fontWeight = '400';
+        slDiv.style.textShadow = '0 0 10px rgba(0,0,0,0.9)';
+        slDiv.style.background = 'rgba(0,0,0,0.5)';
+        slDiv.style.padding = '1px 6px';
+        slDiv.style.borderRadius = '8px';
+        slDiv.style.border = '1px solid #555';
+        const slLabel = new THREE.CSS2DObject(slDiv);
+        slLabel.position.set(0, OFFSET_Y - 1.0, 0.8);
+        labelGroup.add(slLabel);
+
+        // Bit Line label
+        const blLabelDiv = document.createElement('div');
+        blLabelDiv.textContent = 'Bit Lines (BL)';
+        blLabelDiv.style.color = '#ffd54f';
+        blLabelDiv.style.fontSize = '8px';
+        blLabelDiv.style.fontWeight = '400';
+        blLabelDiv.style.textShadow = '0 0 10px rgba(0,0,0,0.9)';
+        blLabelDiv.style.background = 'rgba(0,0,0,0.5)';
+        blLabelDiv.style.padding = '1px 6px';
+        blLabelDiv.style.borderRadius = '8px';
+        blLabelDiv.style.border = '1px solid #ffd54f';
+        const blLabel2 = new THREE.CSS2DObject(blLabelDiv);
+        blLabel2.position.set(0, OFFSET_Y + NUM_CELLS * SPACING_Y + 1.0, -0.9);
+        labelGroup.add(blLabel2);
+
+        // Word Line label
+        const wlLabelDiv = document.createElement('div');
+        wlLabelDiv.textContent = 'Word Lines (WL)';
+        wlLabelDiv.style.color = '#4fc3f7';
+        wlLabelDiv.style.fontSize = '8px';
+        wlLabelDiv.style.fontWeight = '400';
+        wlLabelDiv.style.textShadow = '0 0 10px rgba(0,0,0,0.9)';
+        wlLabelDiv.style.background = 'rgba(0,0,0,0.5)';
+        wlLabelDiv.style.padding = '1px 6px';
+        wlLabelDiv.style.borderRadius = '8px';
+        wlLabelDiv.style.border = '1px solid #4fc3f7';
+        const wlLabel2 = new THREE.CSS2DObject(wlLabelDiv);
+        wlLabel2.position.set(0, OFFSET_Y - 1.2, 0.9);
+        labelGroup.add(wlLabel2);
+
+        // ----- Electrons for flow visualization -----
+        const electronGroup = new THREE.Group();
+        arrayGroup.add(electronGroup);
+        const eMat = new THREE.MeshStandardMaterial({
+            color: 0x44ddff,
+            emissive: 0x0088ff,
+            emissiveIntensity: 1.0,
+            roughness: 0.1,
+            metalness: 0.3
+        });
+        const eGeo = new THREE.SphereGeometry(0.04, 6, 6);
+        const NUM_E = 120;
+        const electrons = [];
+        for (let i = 0; i < NUM_E; i++) {
+            const m = new THREE.Mesh(eGeo, eMat);
+            m.visible = false;
+            electronGroup.add(m);
+            electrons.push({
+                mesh: m,
+                pos: new THREE.Vector3(0, 0, 0),
+                target: new THREE.Vector3(0, 0, 0),
+                speed: 0.02 + Math.random() * 0.03,
+                active: false
+            });
+        }
+
+        // ----- Helpers -----
+        function getCellObj(s, c) {
+            return cellObjects.find(o => o.string === s && o.cell === c);
+        }
+
+        function updateCellVisuals(s, c) {
+            const obj = getCellObj(s, c);
+            if (!obj) return;
+            const state = cellData[s][c];
+            obj.state = state;
+            const color = state === 0 ? 0x81c784 : 0xffb74d;
+            const emissive = state === 0 ? 0x1a3a1a : 0x4a2a00;
+            obj.fg.material.color.setHex(color);
+            obj.fg.material.emissive.setHex(emissive);
+            obj.fg.material.emissiveIntensity = state === 0 ? 0.2 : 0.4;
+        }
+
+        function updateAllVisuals() {
+            for (let s = 0; s < NUM_STRINGS; s++) {
+                for (let c = 0; c < NUM_CELLS; c++) {
+                    updateCellVisuals(s, c);
+                }
+            }
+        }
+
+        function updateUI() {
+            const s = selectedString;
+            const c = selectedCell;
+            const state = cellData[s][c];
+            const posStr = 'String ' + s + ', Cell ' + c;
+            cellPos.textContent = posStr;
+            stateDisplay.textContent = state === 0 ? 'ERASED (1)' : 'PROGRAMMED (0)';
+            stateDisplay.className = 'value ' + (state === 0 ? 'erased' : 'programmed');
+            fgDetail.textContent = state === 0 ? 'Empty' : 'Charged ⚡';
+            vtDetail.textContent = state === 0 ? 'Low (0.5V)' : 'High (3.5V)';
+
+            // Update selectors
+            stringSelect.value = s;
+            cellSelect.value = c;
+
+            // Highlight selected cell
+            for (let i = 0; i < cellObjects.length; i++) {
+                const obj = cellObjects[i];
+                if (obj.string === s && obj.cell === c) {
+                    obj.ring.material.opacity = 0.6;
+                } else {
+                    obj.ring.material.opacity = 0;
+                }
+            }
+        }
+
+        // ----- Animation System -----
+        function animateElectrons(pathPoints, callback, flowText) {
+            if (isAnimating) {
+                animationQueue.push({ path: pathPoints, callback: callback, flowText: flowText });
+                return;
+            }
+            isAnimating = true;
+            if (flowText) flowDisplay.textContent = flowText;
+
+            electrons.forEach(e => { e.active = false; e.mesh.visible = false; });
+
+            const numActive = Math.min(NUM_E, pathPoints.length * 2);
+            const used = new Set();
+            for (let i = 0; i < numActive; i++) {
+                let idx;
+                do { idx = Math.floor(Math.random() * pathPoints.length); }
+                while (used.has(idx) && used.size < pathPoints.length);
+                used.add(idx);
+                const e = electrons[i];
+                e.active = true;
+                e.mesh.visible = true;
+                e.pos.copy(pathPoints[idx]);
+                e.mesh.position.copy(e.pos);
+                const tIdx = Math.min(idx + 1 + Math.floor(Math.random() * 3), pathPoints.length - 1);
+                e.target.copy(pathPoints[tIdx]);
+                e.speed = 0.015 + Math.random() * 0.025;
+            }
+            for (let i = numActive; i < electrons.length; i++) {
+                electrons[i].active = false;
+                electrons[i].mesh.visible = false;
+            }
+
+            let frame = 0, maxF = 300;
+            function step() {
+                let moving = false;
+                for (const e of electrons) {
+                    if (!e.active) continue;
+                    const d = new THREE.Vector3().copy(e.target).sub(e.pos);
+                    const dist = d.length();
+                    if (dist < 0.04) {
+                        const nxt = Math.floor(Math.random() * pathPoints.length);
+                        e.target.copy(pathPoints[nxt]);
+                        e.pos.copy(e.mesh.position);
+                        continue;
+                    }
+                    d.normalize().multiplyScalar(e.speed);
+                    e.pos.add(d);
+                    e.mesh.position.copy(e.pos);
+                    moving = true;
+                }
+                frame++;
+                if (moving && frame < maxF) {
+                    requestAnimationFrame(step);
+                } else {
+                    electrons.forEach(e => { e.active = false; e.mesh.visible = false; });
+                    isAnimating = false;
+                    if (flowText) flowDisplay.textContent = '⏸ Idle';
+                    if (callback) callback();
+                    if (animationQueue.length > 0) {
+                        const n = animationQueue.shift();
+                        animateElectrons(n.path, n.callback, n.flowText);
+                    }
+                }
+            }
+            step();
+        }
+
+        // ----- Generate paths for operations -----
+        function generateReadPath(s, c) {
+            const pts = [];
+            const x = OFFSET_X + s * SPACING_X;
+            const y = OFFSET_Y + c * SPACING_Y;
+            const state = cellData[s][c];
+
+            if (state === 0) {
+                // Erased: current flows from top to bottom through the string
+                for (let i = 0; i < 60; i++) {
+                    const t = i / 59;
+                    const yPos = OFFSET_Y + (NUM_CELLS - 1) * SPACING_Y + 0.3 - t * (NUM_CELLS * SPACING_Y + 0.6);
+                    const xOff = (Math.random() - 0.5) * 0.3;
+                    const zOff = (Math.random() - 0.5) * 0.3;
+                    pts.push(new THREE.Vector3(x + xOff, yPos, zOff));
+                }
+            } else {
+                // Programmed: no current, just jitter near the cell
+                for (let i = 0; i < 20; i++) {
+                    const xOff = (Math.random() - 0.5) * 0.4;
+                    const yOff = (Math.random() - 0.5) * 0.3;
+                    const zOff = (Math.random() - 0.5) * 0.3;
+                    pts.push(new THREE.Vector3(x + xOff, y + yOff, zOff));
+                }
+            }
+            return pts;
+        }
+
+        function generateProgramPath(s, c) {
+            const pts = [];
+            const x = OFFSET_X + s * SPACING_X;
+            const y = OFFSET_Y + c * SPACING_Y;
+            // Electrons from channel up into floating gate
+            for (let i = 0; i < 50; i++) {
+                const t = i / 49;
+                const yPos = y - 0.15 + t * 0.35;
+                const xOff = (Math.random() - 0.5) * 0.25;
+                const zOff = (Math.random() - 0.5) * 0.25;
+                pts.push(new THREE.Vector3(x + xOff, yPos, zOff));
+            }
+            // Accumulate in FG
+            for (let i = 0; i < 30; i++) {
+                const xOff = (Math.random() - 0.5) * 0.2;
+                const yOff = (Math.random() - 0.5) * 0.08;
+                const zOff = (Math.random() - 0.5) * 0.2;
+                pts.push(new THREE.Vector3(x + xOff, y + 0.06 + yOff, zOff));
+            }
+            return pts;
+        }
+
+        function generateErasePath(s, c) {
+            const pts = [];
+            const x = OFFSET_X + s * SPACING_X;
+            const y = OFFSET_Y + c * SPACING_Y;
+            // Electrons from floating gate down to substrate
+            for (let i = 0; i < 50; i++) {
+                const t = i / 49;
+                const yPos = y + 0.06 - t * 0.35;
+                const xOff = (Math.random() - 0.5) * 0.25;
+                const zOff = (Math.random() - 0.5) * 0.25;
+                pts.push(new THREE.Vector3(x + xOff, yPos, zOff));
+            }
+            // Spread in substrate
+            for (let i = 0; i < 30; i++) {
+                const xOff = (Math.random() - 0.5) * 0.4;
+                const yOff = -0.2 - Math.random() * 0.2;
+                const zOff = (Math.random() - 0.5) * 0.3;
+                pts.push(new THREE.Vector3(x + xOff, y + yOff, zOff));
+            }
+            return pts;
+        }
+
+        // ----- Operations -----
+        function doProgram() {
+            const s = selectedString;
+            const c = selectedCell;
+            if (cellData[s][c] === 1) { console.log('Already programmed.'); return; }
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateProgramPath(s, c),
+                    callback: () => { cellData[s][c] = 1; updateCellVisuals(s, c); updateUI(); },
+                    flowText: '⬆ Programming...'
+                });
+                return;
+            }
+            const path = generateProgramPath(s, c);
+            biasDisplay.textContent = '⚡ V_CG=18V, FN Tunneling';
+            animateElectrons(path, () => {
+                cellData[s][c] = 1;
+                updateCellVisuals(s, c);
+                updateUI();
+                biasDisplay.textContent = '⚡ Standby';
+            }, '⬆ Programming...');
+        }
+
+        function doErase() {
+            const s = selectedString;
+            const c = selectedCell;
+            if (cellData[s][c] === 0) { console.log('Already erased.'); return; }
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateErasePath(s, c),
+                    callback: () => { cellData[s][c] = 0; updateCellVisuals(s, c); updateUI(); },
+                    flowText: '⬇ Erasing...'
+                });
+                return;
+            }
+            const path = generateErasePath(s, c);
+            biasDisplay.textContent = '⚡ V_sub=18V, FN Tunneling';
+            animateElectrons(path, () => {
+                cellData[s][c] = 0;
+                updateCellVisuals(s, c);
+                updateUI();
+                biasDisplay.textContent = '⚡ Standby';
+            }, '⬇ Erasing...');
+        }
+
+        function doRead() {
+            const s = selectedString;
+            const c = selectedCell;
+            if (isAnimating) {
+                animationQueue.push({
+                    path: generateReadPath(s, c),
+                    callback: null,
+                    flowText: '🔍 Reading...'
+                });
+                return;
+            }
+            const path = generateReadPath(s, c);
+            const state = cellData[s][c];
+            const flowText = state === 0 ? '➡ Current flows (erased → 1)' : '⛔ No current (programmed → 0)';
+            biasDisplay.textContent = '⚡ V_CG=V_read, V_DS=small';
+            stateDisplay.textContent = 'READ: ' + (state === 0 ? '1' : '0');
+            animateElectrons(path, () => {
+                updateUI();
+                biasDisplay.textContent = '⚡ Standby';
+            }, flowText);
+        }
+
+        function resetAll() {
+            if (isAnimating) {
+                setTimeout(resetAll, 500);
+                return;
+            }
+            for (let s = 0; s < NUM_STRINGS; s++) {
+                for (let c = 0; c < NUM_CELLS; c++) {
+                    cellData[s][c] = 0;
+                }
+            }
+            updateAllVisuals();
+            updateUI();
+            biasDisplay.textContent = '⚡ Standby';
+            flowDisplay.textContent = '⏸ Idle';
+            // Reset camera
+            camera.position.set(8, 6, 12);
+            controls.target.set(0, 0, 0);
+            controls.update();
+        }
+
+        // ----- Raycaster for cell selection -----
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        function onMouseClick(event) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            // Get all meshes from cell objects
+            const meshes = [];
+            for (const obj of cellObjects) {
+                obj.group.children.forEach(child => {
+                    if (child.isMesh) {
+                        meshes.push(child);
+                    }
+                });
+            }
+
+            const intersects = raycaster.intersectObjects(meshes);
+            if (intersects.length > 0) {
+                const hit = intersects[0].object;
+                // Find which cell this belongs to
+                let parent = hit.parent;
+                while (parent && !parent.userData.isCell) {
+                    parent = parent.parent;
+                }
+                // Search through cellObjects
+                for (const obj of cellObjects) {
+                    if (obj.group === hit.parent || obj.group === hit.parent.parent) {
+                        selectedString = obj.string;
+                        selectedCell = obj.cell;
+                        updateUI();
+                        break;
+                    }
+                }
+            }
+        }
+
+        // ----- UI Events -----
+        document.getElementById('btn-write').addEventListener('click', doProgram);
+        document.getElementById('btn-read').addEventListener('click', doRead);
+        document.getElementById('btn-erase').addEventListener('click', doErase);
+        document.getElementById('btn-reset').addEventListener('click', resetAll);
+
+        stringSelect.addEventListener('change', (e) => {
+            selectedString = parseInt(e.target.value);
+            updateUI();
+        });
+
+        cellSelect.addEventListener('change', (e) => {
+            selectedCell = parseInt(e.target.value);
+            updateUI();
+        });
+
+        modeBtn.addEventListener('click', () => {
+            viewMode = viewMode === 'array' ? 'string' : 'array';
+            modeBtn.textContent = viewMode === 'array' ? '📐 Array' : '📏 String';
+            // For string mode, zoom in on selected string
+            if (viewMode === 'string') {
+                const x = OFFSET_X + selectedString * SPACING_X;
+                camera.position.set(x + 2, 3, 4);
+                controls.target.set(x, 0, 0);
+            } else {
+                camera.position.set(8, 6, 12);
+                controls.target.set(0, 0, 0);
+            }
+            controls.update();
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') doRead();
+            if (e.key === 'w' || e.key === 'W') doProgram();
+            if (e.key === 'e' || e.key === 'E') doErase();
+        });
+
+        renderer.domElement.addEventListener('click', onMouseClick);
+
+        // ----- Init -----
+        // Mark cell groups
+        for (const obj of cellObjects) {
+            obj.group.userData.isCell = true;
+        }
+
+        // Set initial state with some programmed cells for demo
+        cellData[0][1] = 1;
+        cellData[1][2] = 1;
+        cellData[2][0] = 1;
+        cellData[3][3] = 1;
+        updateAllVisuals();
+
+        selectedString = 0;
+        selectedCell = 0;
+        updateUI();
+
+        biasDisplay.textContent = '⚡ Standby';
+        flowDisplay.textContent = '⏸ Idle';
+
+        // ----- Resize -----
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ----- Animation loop -----
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+            labelRenderer.render(scene, camera);
+        }
+        animate();
+
+        console.log('✅ NAND Architecture (Strings & Arrays) loaded.');
+        console.log('[R]ead  [W]rite  [E]rase  |  Click a cell to select it');
+
+    })();
+    </script>
+</body>
+</html>
