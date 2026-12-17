@@ -1,0 +1,10 @@
+Service,Interface,What You Can Do
+org.freedesktop.systemd1,/org/freedesktop/systemd1,"Start/stop/enable services, execute units"
+org.freedesktop.NetworkManager,/org/freedesktop/NetworkManager,"Modify network configs, VPN creds"
+org.freedesktop.UDisks2,/org/freedesktop/UDisks2,Mount filesystems (potential LPE)
+org.freedesktop.Accounts,/org/freedesktop/Accounts,"Change user passwords, user attributes"
+org.freedesktop.PolicyKit1,/org/freedesktop/PolicyKit1,Auth bypass via polkit (CVE-2021-3560)
+org.freedesktop.login1,/org/freedesktop/login1,"Session management, reboot/shutdown"
+com.ubuntu.USBCreator,/com/ubuntu/USBCreator,Arbitrary file write LPE
+org.bluez,/org/bluez,Bluetooth attack surface
+org.freedesktop.secrets,/org/freedesktop/secrets,Credential dumping from secret service
